@@ -14,7 +14,10 @@ def check(path):
         reader = csv.reader(file, strict=True)
         next(reader, None)
         count = 0
-        for count, _ in enumerate(reader, start=1):
+        for row in reader:
+            if not any(field.strip() for field in row):
+                continue
+            count += 1
             if count > MAX_ROWS:
                 raise ValueError("Máximo de 5 000 filas sin contar la cabecera")
         if not count:
