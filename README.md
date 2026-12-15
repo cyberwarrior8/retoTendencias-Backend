@@ -1,1 +1,40 @@
-# retoTendencias-Backend
+# PACC · retoTendencias-Backend
+
+## Arranque local de INF-01-01
+
+Desde la raíz del repositorio, con Git, Python 3.10+, SDK .NET 10 estable y Docker con Compose v2 o posterior en modo de contenedores Linux. Compruebe `docker info`, `docker compose version`, `python --version` y `dotnet --version`. El primer arranque necesita acceso a NuGet, Docker Hub, Quay y módulos de Go. Compilar MinIO puede tardar varios minutos.
+
+```sh
+python infra/dev.py verify
+python infra/dev.py up
+```
+
+`verify` compila la solución, inicia los cuatro servicios, prueba la API, detiene y recupera el Mailpit de este proyecto y comprueba cinco veces la disponibilidad. Deja los contenedores activos y termina su proceso de API. Ejecútelo con el puerto 15080 libre y sin otras pruebas de correo en curso. `up` también funciona directamente desde un clon nuevo y mantiene la API en primer plano. Espere el mensaje `{'status': 'ready'}`.
+
+En otra terminal ejecute `python infra/dev.py check` para repetir el muestreo o `python infra/dev.py ps` para ver los contenedores. Detenga la API con Ctrl+C y ejecute `python infra/dev.py down` para retirar los contenedores conservando los volúmenes de PostgreSQL y MinIO.
+
+| Servicio local | Acceso desde el host | Prueba de disponibilidad |
+|---|---|---|
+| API | [Proceso](http://127.0.0.1:15080/health) y [dependencias](http://127.0.0.1:15080/health/ready) | 200 con `alive` y 200 con `ready` |
+| PostgreSQL 18.7 | 127.0.0.1:15432, base `pacc` | Inicio de sesión como `pacc_app` y lectura de A y B |
+| Keycloak 26.8.2-3 | [Descubrimiento OIDC](http://127.0.0.1:18080/realms/pacc/.well-known/openid-configuration) | Emisor del realm `pacc` |
+| MinIO | API 19000 y [consola](http://127.0.0.1:19001) | Respuesta de `/minio/health/ready` |
+| Mailpit 1.35.1 | SMTP 11025 y [bandeja](http://127.0.0.1:18025) | Saludo SMTP 220 |
+
+## Datos locales y diagnóstico
+
+- `init`, `up` y `verify` generan claves aleatorias en `.local/dev.env` y el realm en `.local/pacc-realm.json`. Conserve la carpeta privada e ignorada por Git. [El ejemplo](infra/.env.example) enumera las claves. No comparta archivos generados, volcados de variables ni la salida completa de Compose config.
+- Las cuentas `planificador-a` y `planificador-b` usan `USER_A` y `USER_B`. Cliente público `pacc-spa`, PKCE S256, retorno local en `http://localhost:5173/*`. El realm vuelve a importarse al recrear el contenedor. La consola local de objetos usa `pacc-local` y `S3_PASSWORD`.
+- PostgreSQL inicializa roles y [datos ficticios](tests/Fixtures/local.sql) solo con un volumen vacío. `postgres` administra, `pacc_migration` puede crear esquemas y `pacc_app` solo lee la tabla de demostración. Las claves son `PG_ADMIN`, `PG_MIGRATION` y `PG_APP`. Si pierde el archivo, recupérelo o use un nuevo proyecto Compose con volúmenes vacíos. Cambiar variables deja las credenciales anteriores en el volumen existente.
+- Para revisar las dos instituciones ejecute `docker compose --env-file .local/dev.env -f infra/compose.yaml exec postgres psql -U pacc_app -d pacc -c "TABLE demo.instituciones"`. La tabla de ensayo contiene solo referencias ficticias a expedientes y destinatarios. Las migraciones funcionales comienzan en DB-01-01.
+- Durante el inicio de Keycloak se espera un 503 transitorio. Si persiste, consulte `services` en la respuesta de disponibilidad y ejecute `docker compose --env-file .local/dev.env -f infra/compose.yaml logs --tail 30 keycloak` sustituyendo el nombre según corresponda. Si falla el arranque de Docker, revise el motor Linux, los puertos de la tabla y el acceso a registros. Si falla MinIO, repita `up` tras recuperar la conexión. Nunca use claves institucionales.
+
+## Estructura del código
+
+[Pauta del equipo, revisión 9f7e80a](https://github.com/Camelliafara/reto-skill/blob/9f7e80a/orchestration/referencia/ARQUITECTURA_CODIGO_BACKEND.md). Abra [Pacc.sln](Pacc.sln). Las carpetas con `.gitkeep` reservan espacio para el primer archivo de cada módulo.
+
+- `src/Pacc.SharedKernel` contiene los tipos compartidos. `Pacc.Domain` agrupa las reglas por contexto.
+- `Pacc.Application` separa comandos, consultas, contratos y puertos. Los módulos consumen contratos públicos de otros contextos.
+- `Pacc.Infrastructure` aloja persistencia y adaptadores. `Pacc.Api/Bootstrap` registra las implementaciones para el único ejecutable HTTP.
+- `tests` separa arquitectura, integración, contratos, unitarias y fixtures. `contracts/examples` queda preparado para BE-01-01, que publicará el contrato OpenAPI.
+- [Evidencia y límites de INF-01-01](docs/INF-01-01.md) incluye ESC-016 y las comprobaciones de revisión.
