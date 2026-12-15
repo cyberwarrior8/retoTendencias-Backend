@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Pacc.SharedKernel/Pacc.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

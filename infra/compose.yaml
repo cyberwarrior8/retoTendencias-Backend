@@ -1,0 +1,39 @@
+name: pacc-local
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: pacc
+      POSTGRES_PASSWORD: ${PG_ADMIN:?Ejecute python infra/dev.py up}
+      APP_PASSWORD: ${PG_APP:?Falta PG_APP}
+      MIGRATION_PASSWORD: ${PG_MIGRATION:?Falta PG_MIGRATION}
+    ports: ["127.0.0.1:15432:5432"]
+    volumes:
+      - pg:/var/lib/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ../tests/Fixtures/local.sql:/docker-entrypoint-initdb.d/02-local.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pacc"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    command: ["start-dev", "--import-realm"]
+    ports: ["127.0.0.1:18080:8080"]
+    volumes:
+      - ../.local/pacc-realm.json:/opt/keycloak/data/import/pacc-realm.json:ro
+  minio:
+    build: ./minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: pacc-local
+      MINIO_ROOT_PASSWORD: ${S3_PASSWORD:?Falta S3_PASSWORD}
+    ports: ["127.0.0.1:19000:9000", "127.0.0.1:19001:9001"]
+    volumes: ["objects:/data"]
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports: ["127.0.0.1:11025:1025", "127.0.0.1:18025:8025"]
+volumes:
+  pg:
+  objects:
