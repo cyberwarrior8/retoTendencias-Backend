@@ -24,6 +24,8 @@ def prepare():
             if line.endswith("=")]
     if not ENV.exists():
         with ENV.open("x") as file:
+            # El nombre y las claves deben sobrevivir juntos a cada reinicio.
+            file.write(f"COMPOSE_PROJECT_NAME=pacc-{secrets.token_hex(8)}\n")
             for key in keys:
                 file.write(f"{key}={secrets.token_hex(24)}\n")
     values = dict(line.split("=", 1) for line in ENV.read_text().splitlines())
@@ -46,6 +48,21 @@ def prepare():
     }
     (LOCAL / "pacc-realm.json").write_text(json.dumps(realm))
     return {key: values[key] for key in keys}
+
+
+def check_database():
+    # pg_isready y el acceso por loopback dentro de PostgreSQL no prueban la clave.
+    result = subprocess.run(COMPOSE + [
+        "exec", "-T", "postgres", "sh", "-c",
+        'PGPASSWORD="$APP_PASSWORD" psql -w -h postgres -U pacc_app -d pacc -c "SELECT 1"'
+    ], stdout=subprocess.DEVNULL)
+    if result.returncode:
+        raise SystemExit(
+            "No se pudo conectar como pacc_app. Si falló la autenticación, compruebe "
+            "COMPOSE_PROJECT_NAME y restaure el .local/dev.env original del volumen. "
+            "Para empezar con volúmenes nuevos sin borrar los anteriores, consulte "
+            "«Recuperación local» en README.md."
+        )
 
 
 def wait_ready(expected=200, timeout=120, process=None):
@@ -91,6 +108,7 @@ def main():
     # Las variables del shell tienen prioridad sobre --env-file.
     subprocess.run(COMPOSE + ["up", "-d", "--wait", "--build"],
                    env=os.environ | values, check=True)
+    check_database()
     process = subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
                                 "--urls", BASE],
                                env=os.environ | {"PaccLocalPassword": values["PG_APP"],

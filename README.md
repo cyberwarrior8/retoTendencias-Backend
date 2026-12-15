@@ -23,11 +23,26 @@ En otra terminal ejecute `python infra/dev.py check` para repetir el muestreo o 
 
 ## Datos locales y diagnóstico
 
-- `init`, `up` y `verify` generan claves aleatorias en `.local/dev.env` y el realm en `.local/pacc-realm.json`. Conserve la carpeta privada e ignorada por Git. [El ejemplo](infra/.env.example) enumera las claves. No comparta archivos generados, volcados de variables ni la salida completa de Compose config.
+- `init`, `up` y `verify` generan un nombre de proyecto Compose y claves aleatorias en `.local/dev.env` y el realm en `.local/pacc-realm.json`. Conserve la carpeta privada e ignorada por Git. [El ejemplo](infra/.env.example) enumera las claves. No comparta archivos generados, volcados de variables ni la salida completa de Compose config.
 - Las cuentas `planificador-a` y `planificador-b` usan `USER_A` y `USER_B`. Cliente público `pacc-spa`, PKCE S256, retorno local en `http://localhost:5173/*`. El realm vuelve a importarse al recrear el contenedor. La consola local de objetos usa `pacc-local` y `S3_PASSWORD`.
 - PostgreSQL inicializa roles y [datos ficticios](tests/Fixtures/local.sql) solo con un volumen vacío. `postgres` administra, `pacc_migration` puede crear esquemas y `pacc_app` solo lee la tabla de demostración. Las claves son `PG_ADMIN`, `PG_MIGRATION` y `PG_APP`. Si pierde el archivo, recupérelo o use un nuevo proyecto Compose con volúmenes vacíos. Cambiar variables deja las credenciales anteriores en el volumen existente.
 - Para revisar las dos instituciones ejecute `docker compose --env-file .local/dev.env -f infra/compose.yaml exec postgres psql -U pacc_app -d pacc -c "TABLE demo.instituciones"`. La tabla de ensayo contiene solo referencias ficticias a expedientes y destinatarios. Las migraciones funcionales comienzan en DB-01-01.
 - Durante el inicio de Keycloak se espera un 503 transitorio. Si persiste, consulte `services` en la respuesta de disponibilidad y ejecute `docker compose --env-file .local/dev.env -f infra/compose.yaml logs --tail 30 keycloak` sustituyendo el nombre según corresponda. Si falla el arranque de Docker, revise el motor Linux, los puertos de la tabla y el acceso a registros. Si falla MinIO, repita `up` tras recuperar la conexión. Nunca use claves institucionales.
+
+## Recuperación local
+
+Cada copia nueva recibe sus propios volúmenes de PostgreSQL y MinIO. Al repetir el arranque, la misma copia conserva el nombre y las claves. Las configuraciones anteriores sin `COMPOSE_PROJECT_NAME` siguen usando `pacc-local`. Una variable de entorno del mismo nombre en la terminal tiene prioridad. Los puertos siguen siendo fijos, así que detenga la copia anterior con `python infra/dev.py down` antes de arrancar otra.
+
+Si falla el acceso de `pacc_app`, revise el error de PostgreSQL. Para recuperar los datos anteriores, restaure el archivo de claves correspondiente y el nombre de proyecto que usaba ese volumen. Para empezar con datos nuevos, desde la copia afectada y con su proyecto identificado, ejecute en PowerShell lo siguiente.
+
+```powershell
+python infra/dev.py down
+Remove-Item Env:COMPOSE_PROJECT_NAME -ErrorAction SilentlyContinue
+Rename-Item .local/dev.env "dev-$([guid]::NewGuid()).env"
+python infra/dev.py verify
+```
+
+Esto conserva las claves antiguas en la carpeta privada y deja intactos los volúmenes. No use `down -v` para resolver una discrepancia de claves.
 
 ## Estructura del código
 
