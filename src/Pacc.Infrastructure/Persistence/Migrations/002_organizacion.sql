@@ -31,9 +31,15 @@ BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'Cierre el nodo para conservar su historial' USING ERRCODE = '23514';
     END IF;
-    -- Tras esperar por el padre, la consulta de hijos necesita una instantánea nueva.
+    -- Tras esperar por un bloqueo, la consulta de nodos necesita una instantánea nueva.
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'El organigrama requiere READ COMMITTED para escrituras' USING ERRCODE = '0A000';
+    END IF;
+    IF TG_OP = 'TRUNCATE' THEN
+        IF EXISTS (SELECT FROM pacc.organizacion) THEN
+            RAISE EXCEPTION 'No se puede vaciar el historial del organigrama' USING ERRCODE = '23514';
+        END IF;
+        RETURN NULL;
     END IF;
     IF TG_OP = 'UPDATE' THEN
         IF NOT OLD.activa OR NEW.activa OR
@@ -61,3 +67,7 @@ END $$;
 CREATE TRIGGER vigencia_organizacion
 BEFORE INSERT OR UPDATE OR DELETE ON pacc.organizacion
 FOR EACH ROW EXECUTE FUNCTION pacc.validar_organizacion();
+
+CREATE TRIGGER conservar_organizacion
+BEFORE TRUNCATE ON pacc.organizacion
+FOR EACH STATEMENT EXECUTE FUNCTION pacc.validar_organizacion();

@@ -1,16 +1,9 @@
 \set ON_ERROR_STOP on
 BEGIN;
+-- En una instalación vacía se permite el vaciado.
+TRUNCATE pacc.organizacion;
 \ir ../Fixtures/instituciones.sql
 \ir ../Fixtures/organizacion.sql
-
--- Doble del vínculo que persistirá DB-04-01.
-CREATE TABLE pacc.requerimiento_prueba (
-    tenant_id bigint NOT NULL,
-    unidad_id bigint NOT NULL,
-    tipo text NOT NULL DEFAULT 'unidad' CHECK (tipo = 'unidad'),
-    FOREIGN KEY (tenant_id, unidad_id, tipo) REFERENCES pacc.organizacion (tenant_id, nodo_id, tipo)
-);
-INSERT INTO pacc.requerimiento_prueba (tenant_id, unidad_id) VALUES (101, 13);
 
 -- Sin hijos ni referencias entrantes, ninguna FK puede impedir el borrado.
 INSERT INTO pacc.organizacion (tenant_id, nodo_id, tipo, codigo, nombre, padre_id)
@@ -19,6 +12,15 @@ UPDATE pacc.organizacion SET activa = false WHERE tenant_id = 101 AND nodo_id = 
 
 DO $$
 BEGIN
+    -- Antes de crear la FK de requerimiento, para probar el disparador de sentencia.
+    BEGIN
+        TRUNCATE pacc.organizacion;
+        RAISE EXCEPTION 'Se permitió vaciar el organigrama con historial';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    IF NOT EXISTS (
+        SELECT FROM pacc.organizacion WHERE tenant_id = 101 AND nodo_id = 19 AND NOT activa
+    ) THEN RAISE EXCEPTION 'TRUNCATE eliminó el departamento cerrado'; END IF;
     BEGIN
         DELETE FROM pacc.organizacion WHERE tenant_id = 101 AND nodo_id = 19;
         RAISE EXCEPTION 'Se borró un departamento histórico';
@@ -50,6 +52,15 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL;
     END;
 END $$;
+
+-- Doble del vínculo que persistirá DB-04-01.
+CREATE TABLE pacc.requerimiento_prueba (
+    tenant_id bigint NOT NULL,
+    unidad_id bigint NOT NULL,
+    tipo text NOT NULL DEFAULT 'unidad' CHECK (tipo = 'unidad'),
+    FOREIGN KEY (tenant_id, unidad_id, tipo) REFERENCES pacc.organizacion (tenant_id, nodo_id, tipo)
+);
+INSERT INTO pacc.requerimiento_prueba (tenant_id, unidad_id) VALUES (101, 13);
 
 UPDATE pacc.organizacion SET activa = false WHERE tenant_id = 101 AND padre_id = 13;
 UPDATE pacc.organizacion SET activa = false WHERE tenant_id = 101 AND nodo_id = 13;
