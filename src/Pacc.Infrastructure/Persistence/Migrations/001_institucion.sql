@@ -18,7 +18,8 @@ CREATE TABLE pacc.ejercicio (
     anio smallint NOT NULL CHECK (anio BETWEEN 1 AND 9999),
     moneda text NOT NULL CHECK (moneda ~ '^[A-Z]{3}$'),
     PRIMARY KEY (tenant_id, ejercicio_id),
-    UNIQUE (tenant_id, anio)
+    UNIQUE (tenant_id, anio),
+    UNIQUE (tenant_id, ejercicio_id, anio, moneda)
 );
 
 -- Al cambiar de ejercicio se cierra la versión anterior dentro de la misma transacción.
@@ -29,11 +30,45 @@ CREATE TABLE pacc.configuracion (
     parametros jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(parametros) = 'object'),
     logo_ref text CHECK (btrim(logo_ref) <> ''),
     vigente boolean NOT NULL DEFAULT true,
+    anio_ejercicio smallint NOT NULL,
+    moneda_ejercicio text NOT NULL,
     PRIMARY KEY (tenant_id, revision),
-    FOREIGN KEY (tenant_id, ejercicio_id) REFERENCES pacc.ejercicio
+    -- La FK protege también el contenido fiscal, incluso ante escrituras concurrentes.
+    FOREIGN KEY (tenant_id, ejercicio_id, anio_ejercicio, moneda_ejercicio)
+        REFERENCES pacc.ejercicio (tenant_id, ejercicio_id, anio, moneda)
 );
 
 CREATE UNIQUE INDEX configuracion_actual ON pacc.configuracion (tenant_id) WHERE vigente;
+
+CREATE FUNCTION pacc.proteger_revision() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        SELECT anio, moneda INTO NEW.anio_ejercicio, NEW.moneda_ejercicio
+        FROM pacc.ejercicio
+        WHERE tenant_id = NEW.tenant_id AND ejercicio_id = NEW.ejercicio_id;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Ejercicio no disponible' USING ERRCODE = '23503';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    -- El único cambio admisible es cerrar una revisión, sin editar su contenido.
+    IF TG_OP = 'UPDATE' AND OLD.vigente AND NOT NEW.vigente
+       AND (NEW.tenant_id, NEW.revision, NEW.ejercicio_id, NEW.anio_ejercicio,
+            NEW.moneda_ejercicio, NEW.parametros, NEW.logo_ref)
+           IS NOT DISTINCT FROM
+           (OLD.tenant_id, OLD.revision, OLD.ejercicio_id, OLD.anio_ejercicio,
+            OLD.moneda_ejercicio, OLD.parametros, OLD.logo_ref) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'La revisión se conserva. Registre una nueva configuración'
+        USING ERRCODE = '23514';
+END $$;
+
+CREATE TRIGGER preservar_revision
+BEFORE INSERT OR UPDATE OR DELETE ON pacc.configuracion
+FOR EACH ROW EXECUTE FUNCTION pacc.proteger_revision();
 
 CREATE VIEW pacc.contexto WITH (security_invoker = true) AS
 SELECT i.tenant_id, i.dominio, c.revision, e.ejercicio_id, e.anio, e.moneda
