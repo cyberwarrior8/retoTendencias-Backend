@@ -2,6 +2,8 @@ using Pacc.Infrastructure;
 
 namespace Pacc.Api.Bootstrap;
 
+internal sealed record HealthResponse(string Status);
+
 internal static class LocalHealth
 {
     internal static void AddLocalHealth(this WebApplicationBuilder builder)
@@ -20,12 +22,13 @@ internal static class LocalHealth
 
     internal static void MapLocalHealth(this WebApplication app)
     {
-        app.MapGet("/health", () => Results.Ok(new { status = "alive" }));
+        app.MapGet("/health", () => Results.Ok(new HealthResponse("alive")))
+            .Produces<HealthResponse>();
         app.MapGet("/health/ready", async (LocalReadiness checks, CancellationToken token) =>
         {
             var failed = await checks.FailuresAsync(token);
             return failed.Length == 0
-                ? Results.Ok(new { status = "ready" })
+                ? Results.Ok(new HealthResponse("ready"))
                 : Results.Problem(statusCode: 503, title: "Dependencias locales no disponibles",
                     extensions: new Dictionary<string, object?>
                     {
@@ -33,6 +36,6 @@ internal static class LocalHealth
                         ["services"] = failed,
                         ["correlationId"] = System.Diagnostics.Activity.Current?.TraceId.ToString()
                     });
-        });
+        }).Produces<HealthResponse>().ProducesProblem(503);
     }
 }

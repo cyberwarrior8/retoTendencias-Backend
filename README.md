@@ -51,5 +51,5 @@ Esto conserva las claves antiguas en la carpeta privada y deja intactos los vol�
 - `src/Pacc.SharedKernel` contiene los tipos compartidos. `Pacc.Domain` agrupa las reglas por contexto.
 - `Pacc.Application` separa comandos, consultas, contratos y puertos. Los módulos consumen contratos públicos de otros contextos.
 - `Pacc.Infrastructure` aloja persistencia y adaptadores. `Pacc.Api/Bootstrap` registra las implementaciones para el único ejecutable HTTP.
-- `tests` separa arquitectura, integración, contratos, unitarias y fixtures. `contracts/examples` queda preparado para BE-01-01, que publicará el contrato OpenAPI.
+- `tests` separa arquitectura, integración, contratos, unitarias y fixtures. [BE-01-01](docs/BE-01-01.md) publica el [contrato OpenAPI v1](contracts/openapi.v1.json) y una consulta de ensayo en desarrollo.
 - [Evidencia y límites de INF-01-01](docs/INF-01-01.md) incluye ESC-016 y las comprobaciones de revisión.

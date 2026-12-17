@@ -1,0 +1,164 @@
+"""Prueba de caja negra del contrato BE-01-01. Requiere dotnet build previo."""
+import argparse
+import base64
+from contextlib import contextmanager
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import time
+import unittest
+from urllib.error import HTTPError, URLError
+from urllib.request import build_opener, ProxyHandler, Request
+
+ROOT = Path(__file__).resolve().parents[2]
+SNAPSHOT = ROOT / "contracts/openapi.v1.json"
+ROUTE = "/api/v1/ejemplos/requerimientos/{id}"
+DOC = "/openapi/v1.json"
+KEY = secrets.token_bytes(32)
+HTTP = build_opener(ProxyHandler({}))
+
+
+def token(subject, *, audience="pacc-contrato", lifetime=120):
+    def encode(value):
+        return base64.urlsafe_b64encode(value).rstrip(b"=")
+
+    claims = {"iss": "pacc-ensayo", "aud": audience, "sub": subject,
+              "exp": int(time.time()) + lifetime}
+    body = encode(b'{"alg":"HS256","typ":"JWT"}') + b"." + encode(json.dumps(claims).encode())
+    return (body + b"." + encode(hmac.digest(KEY, body, hashlib.sha256))).decode()
+
+
+def get(base, path, bearer=None):
+    req = Request(base + path)
+    if bearer:
+        req.add_header("Authorization", "Bearer " + bearer)
+    try:
+        response = HTTP.open(req, timeout=5)
+    except HTTPError as error:
+        response = error
+    with response:
+        data = response.read()
+        return response.status, response.headers.get_content_type(), json.loads(data) if data else None
+
+
+@contextmanager
+def server(environment):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    env = os.environ | {
+        "DOTNET_ENVIRONMENT": environment, "ASPNETCORE_ENVIRONMENT": environment,
+        "PaccLocalPassword": secrets.token_hex(24),
+        "PaccContractKey": base64.b64encode(KEY).decode(),
+        "Logging__LogLevel__Default": "Warning",
+    }
+    with subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
+                           "--urls", base], cwd=ROOT, env=env) as process:
+        try:
+            for _ in range(100):
+                if process.poll() is not None:
+                    raise RuntimeError("La API terminó antes de responder")
+                try:
+                    if get(base, "/health")[2] == {"status": "alive"}:
+                        break
+                except URLError:
+                    time.sleep(0.1)
+            else:
+                raise TimeoutError("La API no respondió")
+            yield base
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
+
+class Contract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.service = server("Development")
+        cls.base = cls.service.__enter__()
+        cls.addClassCleanup(cls.service.__exit__, None, None, None)
+        cls.document = get(cls.base, DOC)[2]
+        cls.operation = cls.document["paths"][ROUTE]["get"]
+
+    def test_snapshot(self):
+        self.assertEqual(self.document, json.loads(SNAPSHOT.read_text(encoding="utf-8")))
+        self.assertEqual(self.operation["security"], [{"ContratoLocal": []}])
+
+    def check_response(self, path, bearer, expected):
+        status, media, data = get(self.base, path, bearer)
+        self.assertEqual(status, expected)
+        expected_type = "application/json" if status == 200 else "application/problem+json"
+        self.assertEqual(media, expected_type)
+        content = self.operation["responses"][str(status)]["content"][media]
+        schema = content["schema"]["$ref"].split("/")[-1]
+        fields = self.document["components"]["schemas"][schema]["properties"]
+        self.assertEqual(set(data), set(fields))
+        if status != 200:
+            self.assertEqual(data["status"], status)
+            self.assertEqual(data["code"], content["example"]["code"])
+            self.assertTrue(data["title"])
+            self.assertTrue(data["correlationId"])
+        return data
+
+    def test_health(self):
+        self.assertEqual(get(self.base, "/health"), (200, "application/json", {"status": "alive"}))
+        status, media, problem = get(self.base, "/health/ready")
+        documented = self.document["paths"]["/health/ready"]["get"]["responses"]
+        self.assertIn(media, documented[str(status)]["content"])
+        self.assertEqual(status, 503)  # La contraseña de PostgreSQL de este proceso es ficticia.
+        self.assertEqual(problem["code"], "DEPENDENCY_UNAVAILABLE")
+        self.assertIn("postgres", problem["services"])
+        self.assertTrue(problem["correlationId"])
+
+    def test_success(self):
+        data = self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=3",
+                                   token("planificador-a"), 200)
+        self.assertEqual(data, self.operation["responses"]["200"]["content"]["application/json"]["example"])
+        self.assertEqual(data["totalAnual"], "75.00")
+        self.assertEqual(data["moneda"], "DOP")
+        other = self.check_response(ROUTE.format(id="REQ-B-01"), token("planificador-b"), 200)
+        self.assertEqual(other["totalAnual"], "0.00")
+
+    def test_session_and_scope(self):
+        path = ROUTE.format(id="REQ-A-01")
+        for bearer in [None, "invalido", token("planificador-a", lifetime=-1),
+                       token("planificador-a", audience="otro")]:
+            self.check_response(path, bearer, 401)
+        self.check_response(path + "?rol=planificador", token("sin-permiso"), 403)
+        for resource in ("REQ-B-01", "REQ-Z-99"):
+            error = self.check_response(ROUTE.format(id=resource) + "?tenantId=B",
+                                        token("planificador-a"), 404)
+            self.assertNotIn(resource, json.dumps(error))
+
+    def test_invalid_and_stale(self):
+        bearer = token("planificador-a")
+        for resource, revision, field in [("mal", "3", "id"), ("REQ-A-01", "0", "revisionEsperada"),
+                                           ("REQ-A-01", "3x", "revisionEsperada")]:
+            data = self.check_response(ROUTE.format(id=resource) + "?revisionEsperada=" + revision,
+                                       bearer, 422)
+            self.assertTrue(data["errors"][field])
+        self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=2", bearer, 409)
+
+    def test_disabled_outside_development(self):
+        with server("Production") as base:
+            self.assertEqual(get(base, DOC)[0], 404)
+            self.assertEqual(get(base, ROUTE.format(id="REQ-A-01"), token("planificador-a"))[0], 404)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--export", action="store_true")
+    if parser.parse_args().export:
+        with server("Development") as url:
+            status, _, document = get(url, DOC)
+            if status != 200 or ROUTE not in document["paths"]:
+                raise RuntimeError("OpenAPI no disponible")
+            SNAPSHOT.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        unittest.main(verbosity=2)
