@@ -99,3 +99,25 @@ BEGIN
     END IF;
 END $$;
 COMMIT;
+
+-- La cuenta funcional puede sustituir la configuración, pero no reabrir la anterior.
+BEGIN;
+SELECT pacc.fijar_contexto(101);
+UPDATE pacc.configuracion SET vigente = false WHERE tenant_id = 101 AND revision = 1;
+INSERT INTO pacc.configuracion (tenant_id, revision, ejercicio_id, parametros)
+VALUES (101, 2, 1001, '{"modo":"nuevo"}');
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pacc.contexto WHERE tenant_id = 101 AND revision = 2)
+        OR NOT EXISTS (SELECT FROM pacc.configuracion WHERE tenant_id = 101 AND revision = 1
+                       AND NOT vigente AND parametros = '{}' AND moneda_ejercicio = 'DOP') THEN
+        RAISE EXCEPTION 'No se conservó la configuración anterior';
+    END IF;
+    BEGIN
+        UPDATE pacc.configuracion SET vigente = false WHERE tenant_id = 101 AND revision = 2;
+        UPDATE pacc.configuracion SET vigente = true WHERE tenant_id = 101 AND revision = 1;
+        RAISE EXCEPTION 'Se reabrió una revisión histórica';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+END $$;
+ROLLBACK;

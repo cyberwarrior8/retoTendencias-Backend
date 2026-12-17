@@ -1,3 +1,5 @@
+-- Impedir altas entre la comprobación y el DROP (psql -1).
+LOCK TABLE pacc.organizacion IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
     IF EXISTS (SELECT FROM pacc.organizacion) THEN
