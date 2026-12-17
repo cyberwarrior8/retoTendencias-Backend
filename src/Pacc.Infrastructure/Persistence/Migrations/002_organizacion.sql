@@ -28,6 +28,13 @@ CREATE INDEX hijos_por_padre ON pacc.organizacion (tenant_id, padre_id);
 CREATE FUNCTION pacc.validar_organizacion() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'Cierre el nodo para conservar su historial' USING ERRCODE = '23514';
+    END IF;
+    -- Tras esperar por el padre, la consulta de hijos necesita una instantánea nueva.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'El organigrama requiere READ COMMITTED para escrituras' USING ERRCODE = '0A000';
+    END IF;
     IF TG_OP = 'UPDATE' THEN
         IF NOT OLD.activa OR NEW.activa OR
            (NEW.tenant_id, NEW.nodo_id, NEW.tipo, NEW.codigo, NEW.nombre, NEW.padre_id)
@@ -52,5 +59,5 @@ BEGIN
 END $$;
 
 CREATE TRIGGER vigencia_organizacion
-BEFORE INSERT OR UPDATE ON pacc.organizacion
+BEFORE INSERT OR UPDATE OR DELETE ON pacc.organizacion
 FOR EACH ROW EXECUTE FUNCTION pacc.validar_organizacion();
