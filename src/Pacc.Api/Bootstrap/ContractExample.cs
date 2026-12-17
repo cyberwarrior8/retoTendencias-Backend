@@ -1,0 +1,94 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using FluentValidation;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using Pacc.Api.Endpoints;
+using Pacc.Application.Planning.Queries;
+
+namespace Pacc.Api.Bootstrap;
+
+internal static class ContractExample
+{
+    private const string Scheme = "ContratoLocal";
+
+    internal static void AddContractExample(this WebApplicationBuilder builder)
+    {
+        var key = builder.Configuration["PaccContractKey"] is string encoded
+            ? Convert.FromBase64String(encoded) : RandomNumberGenerator.GetBytes(32);
+        if (key.Length < 32)
+            throw new InvalidOperationException("La clave de ensayo requiere al menos 32 bytes.");
+
+        builder.Services.AddAuthentication().AddJwtBearer(Scheme, options =>
+        {
+            options.IncludeErrorDetails = false;
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidIssuer = "pacc-ensayo",
+                ValidAudience = "pacc-contrato",
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new SymmetricSecurityKey(key),
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+                ClockSkew = TimeSpan.Zero
+            };
+        });
+        builder.Services.AddAuthorizationBuilder().AddPolicy(Scheme, policy =>
+            policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser().RequireClaim("sub"));
+        builder.Services.AddSingleton<IValidator<Consulta>, ValidarConsulta>();
+        builder.Services.AddScoped<ConsultarEjemplo>();
+        builder.Services.AddOpenApi("v1", options =>
+            options.AddDocumentTransformer((doc, _, _) =>
+            {
+                doc.Info.Title = "PACC · API de desarrollo";
+                doc.Info.Description = "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. " +
+                    "Propuesta de escritura futura, sin ruta activa, para EnviarRevision con revisionEsperada " +
+                    "'3' y referenciaOperacion 'ejemplo-01'. Consultar el resultado de esa referencia antes de " +
+                    "reintentar. Esta consulta no escribe.";
+                doc.Servers = [];
+                doc.Components ??= new();
+                doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+                doc.Components.SecuritySchemes[Scheme] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.Http,
+                    Scheme = "bearer",
+                    BearerFormat = "JWT",
+                    Description = "Solo ensayo. El servidor asocia sujeto, permiso de consulta e institución."
+                };
+                var get = doc.Paths[ContractEndpoints.Path].Operations![HttpMethod.Get];
+                get.Security = [new OpenApiSecurityRequirement
+                {
+                    [new OpenApiSecuritySchemeReference(Scheme, doc)] = []
+                }];
+                foreach (var parameter in get.Parameters!.OfType<OpenApiParameter>())
+                    parameter.Example = parameter.Name == "id" ? "REQ-A-01" : "3";
+                foreach (var (status, response) in get.Responses!)
+                {
+                    var media = response.Content!.Values.Single();
+                    media.Example = status == "200"
+                        ? JsonSerializer.SerializeToNode(new Resumen("REQ-A-01", "3", "DOP", "75.00"), JsonSerializerOptions.Web)
+                        : JsonSerializer.SerializeToNode(ApiProblem.Create(int.Parse(status), "ejemplo",
+                            status == "422" ? new Dictionary<string, string[]>
+                            { ["id"] = ["Use el formato REQ-A-01."] } : null), JsonSerializerOptions.Web);
+                }
+                return Task.CompletedTask;
+            }));
+    }
+
+    internal static void MapContractExample(this WebApplication app)
+    {
+        var route = app.MapGet(ContractEndpoints.Path, ContractEndpoints.Get)
+            .WithName("ConsultarEjemplo")
+            .WithSummary("Consultar un requerimiento sintético del planificador autorizado")
+            .WithDescription("Ejemplo local sin escrituras. Use REQ-A-01 con revisión 3 o REQ-B-01 con revisión 1. " +
+                "revisionEsperada es opcional y admite entre 1 y 18 dígitos sin ceros iniciales. " +
+                "Una revisión anterior exige recargar. Un identificador ajeno se trata como inexistente.")
+            .RequireAuthorization(Scheme)
+            .Produces<Resumen>();
+        foreach (var status in new[] { 401, 403, 404, 409, 422, 500 })
+            route.Produces<ApiProblem>(status, "application/problem+json");
+    }
+}

@@ -2,5 +2,8 @@
   <ItemGroup>
     <ProjectReference Include="../Pacc.Application/Pacc.Application.csproj" />
     <ProjectReference Include="../Pacc.Infrastructure/Pacc.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
   </ItemGroup>
 </Project>

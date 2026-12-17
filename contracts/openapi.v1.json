@@ -1,0 +1,349 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "PACC · API de desarrollo",
+    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. Propuesta de escritura futura, sin ruta activa, para EnviarRevision con revisionEsperada '3' y referenciaOperacion 'ejemplo-01'. Consultar el resultado de esa referencia antes de reintentar. Esta consulta no escribe.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Pacc.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "Pacc.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ejemplos/requerimientos/{id}": {
+      "get": {
+        "tags": [
+          "ContractEndpoints"
+        ],
+        "summary": "Consultar un requerimiento sintético del planificador autorizado",
+        "description": "Ejemplo local sin escrituras. Use REQ-A-01 con revisión 3 o REQ-B-01 con revisión 1. revisionEsperada es opcional y admite entre 1 y 18 dígitos sin ceros iniciales. Una revisión anterior exige recargar. Un identificador ajeno se trata como inexistente.",
+        "operationId": "ConsultarEjemplo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "REQ-A-01"
+          },
+          {
+            "name": "revisionEsperada",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "example": "3"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resumen"
+                },
+                "example": {
+                  "id": "REQ-A-01",
+                  "revisionActual": "3",
+                  "moneda": "DOP",
+                  "totalAnual": "75.00"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 401,
+                  "code": "SESION_REQUERIDA",
+                  "title": "Inicie sesión para continuar.",
+                  "correlationId": "ejemplo",
+                  "errors": null
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 403,
+                  "code": "PERMISO_INSUFICIENTE",
+                  "title": "La acción requiere otro permiso.",
+                  "correlationId": "ejemplo",
+                  "errors": null
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 404,
+                  "code": "NO_ENCONTRADO",
+                  "title": "No se encontró el recurso.",
+                  "correlationId": "ejemplo",
+                  "errors": null
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 409,
+                  "code": "REVISION_DESACTUALIZADA",
+                  "title": "Consulte la revisión vigente.",
+                  "correlationId": "ejemplo",
+                  "errors": null
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 422,
+                  "code": "ENTRADA_INVALIDA",
+                  "title": "Revise los campos indicados.",
+                  "correlationId": "ejemplo",
+                  "errors": {
+                    "id": [
+                      "Use el formato REQ-A-01."
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 500,
+                  "code": "ERROR_INTERNO",
+                  "title": "No se pudo completar la solicitud.",
+                  "correlationId": "ejemplo",
+                  "errors": null
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ContratoLocal": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiProblem": {
+        "required": [
+          "status",
+          "code",
+          "title",
+          "correlationId",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "errors": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "HealthResponse": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "Resumen": {
+        "required": [
+          "id",
+          "revisionActual",
+          "moneda",
+          "totalAnual"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revisionActual": {
+            "type": "string"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "totalAnual": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "ContratoLocal": {
+        "type": "http",
+        "description": "Solo ensayo. El servidor asocia sujeto, permiso de consulta e institución.",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Pacc.Api"
+    },
+    {
+      "name": "ContractEndpoints"
+    }
+  ]
+}
