@@ -122,6 +122,9 @@ class Contract(unittest.TestCase):
         self.assertEqual(data, self.operation["responses"]["200"]["content"]["application/json"]["example"])
         self.assertEqual(data["totalAnual"], "75.00")
         self.assertEqual(data["moneda"], "DOP")
+        properties = self.document["components"]["schemas"]["Resumen"]["properties"]
+        for field in ("totalAnual", "moneda"):
+            self.assertRegex(data[field], properties[field]["pattern"])
         other = self.check_response(ROUTE.format(id="REQ-B-01"), token("planificador-b"), 200)
         self.assertEqual(other["totalAnual"], "0.00")
 
@@ -143,7 +146,8 @@ class Contract(unittest.TestCase):
             data = self.check_response(ROUTE.format(id=resource) + "?revisionEsperada=" + revision,
                                        bearer, 422)
             self.assertTrue(data["errors"][field])
-        self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=2", bearer, 409)
+        conflict = self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=2", bearer, 409)
+        self.assertEqual(conflict["code"], "REVISION_OBSOLETA")
 
     def test_disabled_outside_development(self):
         with server("Production") as base:
