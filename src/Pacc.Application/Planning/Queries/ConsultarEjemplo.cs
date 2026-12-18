@@ -1,9 +1,12 @@
+using System.ComponentModel.DataAnnotations;
 using FluentValidation;
 
 namespace Pacc.Application.Planning.Queries;
 
 public sealed record Consulta(string Id, string? RevisionEsperada);
-public sealed record Resumen(string Id, string RevisionActual, string Moneda, string TotalAnual);
+public sealed record Resumen(string Id, string RevisionActual,
+    [property: RegularExpression("^[A-Z]{3}$")] string Moneda,
+    [property: RegularExpression(@"^(0|[1-9][0-9]{0,15})\.[0-9]{2}$")] string TotalAnual);
 public enum Resultado { Correcto, SinPermiso, Ausente, Invalido, Conflicto }
 
 public sealed record Respuesta(Resultado Estado, Resumen? Datos = null,

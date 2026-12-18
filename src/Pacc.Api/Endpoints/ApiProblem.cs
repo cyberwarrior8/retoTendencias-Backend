@@ -13,7 +13,7 @@ internal sealed record ApiProblem(int Status, string Code, string Title, string 
             401 => ("SESION_REQUERIDA", "Inicie sesión para continuar."),
             403 => ("PERMISO_INSUFICIENTE", "La acción requiere otro permiso."),
             404 => ("NO_ENCONTRADO", "No se encontró el recurso."),
-            409 => ("REVISION_DESACTUALIZADA", "Consulte la revisión vigente."),
+            409 => ("REVISION_OBSOLETA", "Consulte la revisión vigente."),
             422 => ("ENTRADA_INVALIDA", "Revise los campos indicados."),
             _ => ("ERROR_INTERNO", "No se pudo completar la solicitud.")
         };
