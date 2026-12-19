@@ -22,7 +22,7 @@ CREATE TABLE pacc.version_plan (
     criterios text NOT NULL,
     recuperada_de bigint,
     exclusiones jsonb NOT NULL CHECK (jsonb_typeof(exclusiones)='array'),
-    total numeric NOT NULL CHECK (total>=0),
+    total numeric(18,2) NOT NULL CHECK (total>=0),
     transaccion xid8 NOT NULL DEFAULT pg_current_xact_id(),
     PRIMARY KEY (tenant_id,version_id),
     UNIQUE (tenant_id,operacion),
@@ -46,7 +46,7 @@ CREATE TABLE pacc.grupo_plan (
     codigo_unidad text NOT NULL,
     codigo_auxiliar text NOT NULL,
     moneda text NOT NULL,
-    importe numeric NOT NULL CHECK (importe>=0),
+    importe numeric(18,2) NOT NULL CHECK (importe>=0),
     PRIMARY KEY (tenant_id,version_id,grupo_id),
     UNIQUE (tenant_id,ejercicio_id,periodo_id,version_id,grupo_id,trimestre),
     UNIQUE (tenant_id,version_id,departamento_id,codigo_unspsc,rubro,trimestre,codigo_unidad,codigo_auxiliar,moneda),
@@ -142,6 +142,9 @@ DECLARE
     resultado bigint;
     instante_corte timestamptz;
 BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Se requiere READ COMMITTED' USING ERRCODE='0A000';
+    END IF;
     PERFORM FROM pacc.periodo WHERE tenant_id=t AND ejercicio_id=e AND periodo_id=p FOR UPDATE;
     IF NOT FOUND THEN RAISE no_data_found; END IF;
     SELECT * INTO anterior FROM pacc.version_plan WHERE tenant_id=t AND operacion=op;
