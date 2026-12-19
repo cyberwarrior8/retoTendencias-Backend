@@ -45,9 +45,11 @@ internal static class CompraEndpoints
         var registrar = rutas.MapPost(movimientos,
             (long id, RegistrarEjecucion datos, HttpContext http, GestionarEjecucion servicio, CancellationToken ct) =>
                 servicio.RegistrarAsync(http.Sesion(), id, datos, ct)).WithName("RegistrarEjecucionCompra")
-            .WithSummary("Registrar una orden o un contrato en el expediente")
-            .WithDescription("Para una orden, envíe origenId con valor null. Para un contrato, indique el registro de la orden. " +
-                "Número único por institución y tipo. Importe con dos decimales, cantidad con hasta cuatro y fecha del ejercicio. " +
+            .WithSummary("Registrar una orden, contrato, recepción, factura o pago")
+            .WithDescription("Use tipo orden con origenId null o contrato con el registro de la orden. " +
+                "Una recepcion apunta a la orden sin contratos o a un contrato. Una factura apunta a la recepcion y un pago a la factura. " +
+                "Número único por institución y tipo. Importe con dos decimales. Para factura y pago envíe cantidad null. " +
+                "En los otros casos use hasta cuatro decimales. La fecha pertenece al ejercicio y no precede al origen. " +
                 "Reutilice el mismo UUID y cuerpo si se pierde la respuesta.");
         foreach (var ruta in new[] { modalidades, lineas, iniciar, proceso, recibo, lista, generar, solicitud, historial, registrar })
             foreach (var estado in new[] { 400, 401, 403, 404, 409, 422, 500, 503 })

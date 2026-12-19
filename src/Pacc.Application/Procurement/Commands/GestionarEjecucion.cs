@@ -29,7 +29,7 @@ public sealed class GestionarEjecucion(IEjecucion ejecucion)
         actor.Exigir("compras.iniciar", actor.TenantId, null);
         if (datos.ExpedienteId <= 0)
             throw Error("expedienteId", "Seleccione el expediente de la solicitud.");
-        if (datos.Tipo is not ("orden" or "contrato"))
+        if (datos.Tipo is not ("orden" or "contrato" or "recepcion" or "factura" or "pago"))
             throw Error("tipo", "Seleccione un documento de ejecución permitido.");
         if (datos.OrigenId is <= 0 || (datos.Tipo == "orden") != (datos.OrigenId is null))
             throw Error("origenId", "Indique el documento anterior solo cuando corresponda.");
@@ -40,13 +40,21 @@ public sealed class GestionarEjecucion(IEjecucion ejecucion)
         if (datos.Importe is null || !Regex.IsMatch(datos.Importe, @"\A(?:0|[1-9][0-9]{0,15})\.[0-9]{2}\z") ||
             !decimal.TryParse(datos.Importe, CultureInfo.InvariantCulture, out var importe) || importe <= 0)
             throw Error("importe", "Use un importe positivo con dos decimales.");
-        if (datos.Cantidad is null || !Regex.IsMatch(datos.Cantidad, @"\A(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,4})?\z") ||
+        decimal? unidades = null;
+        if (datos.Tipo is "factura" or "pago")
+        {
+            if (datos.Cantidad is not null)
+                throw Error("cantidad", "La factura y el pago se concilian solo por importe.");
+        }
+        else if (datos.Cantidad is null || !Regex.IsMatch(datos.Cantidad, @"\A(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,4})?\z") ||
             !decimal.TryParse(datos.Cantidad, CultureInfo.InvariantCulture, out var cantidad) || cantidad <= 0)
             throw Error("cantidad", "Use una cantidad positiva con hasta cuatro decimales.");
+        else
+            unidades = cantidad;
         if (datos.ReferenciaOperacion == Guid.Empty)
             throw Error("referenciaOperacion", "Indique un UUID de operación.");
         return ejecucion.RegistrarAsync(actor, solicitudId, datos with { Numero = datos.Numero!.ToUpperInvariant() },
-            importe, cantidad, ct);
+            importe, unidades, ct);
     }
 
     private static FalloOperacion Error(string campo, string detalle) => new(422, campo: campo, detalle: detalle);

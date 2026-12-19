@@ -79,9 +79,12 @@ class EscenarioCompras(EscenarioPublicacion):
                                      (departamento, trimestre, "Oficina", "RES", "211101")]
         return line
 
-    def solapar(self, db, first, second, actor=COMPRAS, antes_de_liberar="", *, solicitud_de=None):
+    def solapar(self, db, first, second, actor=COMPRAS, antes_de_liberar="", *, solicitud_de=None, ejecucion_de=None):
         # El primer POST espera por la fila. El segundo puede esperar por la referencia o por la misma fila.
-        if solicitud_de is None:
+        if ejecucion_de is not None:
+            row = f"solicitud_compra WHERE tenant_id=101 AND solicitud_id={ejecucion_de}"
+            path, function = f"/api/v1/compras/solicitudes/{ejecucion_de}/ejecucion", "registrar_ejecucion"
+        elif solicitud_de is None:
             row = f"periodo WHERE tenant_id=101 AND periodo_id={self.draft['periodoId']}"
             path, function = PROCESOS, "iniciar_compra"
         else:
