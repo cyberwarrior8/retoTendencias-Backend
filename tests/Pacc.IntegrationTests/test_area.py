@@ -135,11 +135,50 @@ class Area(EscenarioAprobacion):
         foreign = self.request(B, 201, ROUTE, "POST", draft)
         self.request(DIRECTOR, 404, ROUTE + "/" + foreign["requerimientoId"] + "/acciones", "POST", approve(1))
         self.assertEqual(self.request(B, 200, ROUTE + "/" + foreign["requerimientoId"])["revision"], 1)
+        self.sujeto_ambiguo(db, confirm)
+
+    def sujeto_ambiguo(self, db, confirm):
+        # El mismo sub en B no afecta la identidad de A. Un segundo emisor en A sí la vuelve ambigua.
+        def alta(tenant, department):
+            return f"""
+                SET pacc.tenant_id='{tenant}';
+                INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,cuenta,sujeto,
+                    estado,resultado,actor,rol,permisos)
+                SELECT {tenant},'Z homónimo','homonimo@example.invalid',{department},
+                    'https://otro-{tenant}.example.invalid','otro-{tenant}','{self.subjects[DIRECTOR]}',
+                    'activo','ALTA_DEMO','demo',rol,permisos FROM pacc.rol_delegable WHERE rol='director';
+            """
+
+        db.sql(CONTEXT + alta(202, 22))
+        path = self.enviar() + "/acciones"
+        [pending] = self.request(DIRECTOR, 200, QUEUE)
+        self.request(DIRECTOR, 200, confirm)
+        before = balances(db)
+        self.rechazo_concurrente(db, path, approve(), alta(101, 11))
+        self.assertEqual(self.request(DIRECTOR, 200, QUEUE), [])
+        self.assertEqual(self.request(DIRECTOR, 200, NEXT), [])
+        self.request(DIRECTOR, 404, confirm)
+        self.request(DIRECTOR, 403, path, "POST", approve())
+
+        # El director conectado por OIDC sigue en su departamento. La otra cuenta recibe el área.
+        self.users["homonimo"] = int(db.sql("SELECT usuario_id FROM pacc.usuario WHERE cuenta='otro-101'"))
+        self.asignar("homonimo")
+        self.assertEqual(self.request(DIRECTOR, 200, "/api/v1/sesion")["rol"], "director")
+        self.assertEqual(self.request(DIRECTOR, 200, QUEUE), [])
+        self.request(DIRECTOR, 404, confirm)
+        self.request(DIRECTOR, 403, path, "POST", approve())
+        self.assertEqual(self.request(A, 200, QUEUE), [pending])
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='AprobarArea'"), "2")
+        self.assertEqual(before, balances(db))
 
     def reasignacion(self, db, path, data):
-        change = CONTEXT + f"""BEGIN;
+        self.rechazo_concurrente(db, path, data, f"""
             SELECT pacc.gestionar_nodo(101,'admin',nodo_id,revision,tipo,codigo,nombre,padre_id,
                 {self.users[OTRO]},false) FROM pacc.organigrama WHERE tenant_id=101 AND nodo_id=15;
+        """)
+
+    def rechazo_concurrente(self, db, path, data, change):
+        update = CONTEXT + "BEGIN;" + change + """
             SELECT pg_advisory_xact_lock(2304,403);
             DO $$
             DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
@@ -148,16 +187,18 @@ class Area(EscenarioAprobacion):
                     PERFORM pg_stat_clear_snapshot();
                     EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
                         AND usename='pacc_app' AND pg_backend_pid()=ANY(pg_blocking_pids(pid)));
-                    IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'Sin espera sobre el organigrama'; END IF;
+                    IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'No se esperó el cambio concurrente'; END IF;
                     PERFORM pg_sleep(0.02);
                 END LOOP;
             END $$;
             COMMIT;"""
         with ThreadPoolExecutor(1) as workers:
-            pending = workers.submit(db.sql, change)
+            pending = workers.submit(db.sql, update)
             deadline = time.monotonic() + 5
             while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
                     AND classid=2304 AND objid=403 AND granted)""") != "t":
+                if pending.done():
+                    self.fail(pending.result())
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(0.03)
             self.request(DIRECTOR, 403, path, "POST", data)

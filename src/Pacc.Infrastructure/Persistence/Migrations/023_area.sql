@@ -1,8 +1,43 @@
 -- BE-04-03. El responsable del organigrama puede cambiar sin cambiar el área del expediente.
+-- 011 identifica una cuenta por emisor y sujeto. 022 conserva solo el sujeto del actor.
+-- Un sujeto con varias cuentas de la misma institución no identifica una decisión sin ambigüedad.
+CREATE INDEX usuarios_por_sujeto ON pacc.usuario(tenant_id,sujeto) WHERE sujeto IS NOT NULL;
+CREATE FUNCTION pacc.sujeto_unico(institucion bigint, operador text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+    SELECT count(*)=1 FROM pacc.usuario c WHERE c.tenant_id=institucion AND c.sujeto=operador
+$$;
+
+-- Un alta o la vinculación de una invitación pueden incorporar otra cuenta con el mismo sujeto.
+-- El bloqueo de las filas existentes por sí solo no cubre esas altas concurrentes.
+CREATE FUNCTION pacc.serializar_vinculo() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+    IF NEW.sujeto IS NOT NULL AND (TG_OP='INSERT' OR NEW.sujeto IS DISTINCT FROM OLD.sujeto) THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended('sujeto:'||NEW.tenant_id::text||':'||NEW.sujeto,0));
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER serializar_vinculo BEFORE INSERT OR UPDATE OF sujeto ON pacc.usuario
+    FOR EACH ROW EXECUTE FUNCTION pacc.serializar_vinculo();
+
+CREATE FUNCTION pacc.exigir_sujeto_unico(institucion bigint, operador text)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+    IF institucion IS NULL OR operador IS NULL OR
+        current_setting('pacc.tenant_id',true) IS DISTINCT FROM institucion::text THEN
+        RAISE insufficient_privilege;
+    END IF;
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('sujeto:'||institucion::text||':'||operador,0));
+    PERFORM FROM pacc.usuario WHERE tenant_id=institucion AND sujeto=operador FOR SHARE;
+    IF NOT FOUND OR NOT pacc.sujeto_unico(institucion,operador) THEN
+        RAISE insufficient_privilege;
+    END IF;
+END $$;
+
 -- La bandeja y el comando consultan la misma asignación. El invocador conserva sus políticas RLS.
 CREATE FUNCTION pacc.dirige_area(institucion bigint, departamento bigint, area bigint, operador text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
-    SELECT EXISTS (
+    SELECT pacc.sujeto_unico(institucion,operador) AND EXISTS (
         SELECT FROM pacc.organigrama a
         JOIN pacc.organizacion u ON (u.tenant_id,u.nodo_id)=(a.tenant_id,a.padre_id)
         JOIN pacc.organizacion d ON (d.tenant_id,d.nodo_id)=(u.tenant_id,u.padre_id)
@@ -25,8 +60,8 @@ BEGIN
     END IF;
     PERFORM FROM pacc.institucion i WHERE i.tenant_id=institucion AND i.activa FOR SHARE;
     IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
-    PERFORM FROM pacc.usuario WHERE tenant_id=institucion AND sujeto=operador FOR SHARE;
-    IF NOT FOUND OR NOT pacc.dirige_area(institucion,departamento,area,operador) THEN
+    PERFORM pacc.exigir_sujeto_unico(institucion,operador);
+    IF NOT pacc.dirige_area(institucion,departamento,area,operador) THEN
         RAISE insufficient_privilege;
     END IF;
 END $$;
@@ -90,8 +125,9 @@ BEGIN
     PERFORM pacc.registrar_transicion(r,v,operador,operacion,'AprobarArea','aprobado_area',comentario,total);
 END $$;
 
-REVOKE ALL ON FUNCTION pacc.dirige_area(bigint,bigint,bigint,text),
+REVOKE ALL ON FUNCTION pacc.serializar_vinculo(), pacc.exigir_sujeto_unico(bigint,text),
+    pacc.sujeto_unico(bigint,text), pacc.dirige_area(bigint,bigint,bigint,text),
     pacc.exigir_director_area(bigint,bigint,bigint,text),
     pacc.aprobar_area(bigint,text,bigint,text,bigint,uuid,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION pacc.dirige_area(bigint,bigint,bigint,text),
+GRANT EXECUTE ON FUNCTION pacc.sujeto_unico(bigint,text), pacc.dirige_area(bigint,bigint,bigint,text),
     pacc.aprobar_area(bigint,text,bigint,text,bigint,uuid,text) TO pacc_app;
