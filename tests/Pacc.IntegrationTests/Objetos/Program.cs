@@ -54,4 +54,23 @@ try
 catch (AmazonS3Exception e) when (e.StatusCode == System.Net.HttpStatusCode.Forbidden) { }
 using var desconectado = Cliente("pacc-servicio-101", "S3_A", 1);
 Exigir(await new AlmacenS3(101, desconectado, bucket).Verificar(primera, default) == EstadoObjeto.NoDisponible);
+using var interrumpido = new SinLectura();
+try
+{
+    await new AlmacenS3(101, interrumpido, bucket).Guardar(objeto, "tercera"u8.ToArray(), default);
+    throw new Exception("Se publicó una carga sin comprobar");
+}
+catch (ConfirmacionPendiente pendiente)
+{
+    Exigir(pendiente.Estado == EstadoObjeto.NoDisponible);
+    Exigir(!string.IsNullOrEmpty(pendiente.Version.Version) && pendiente.Version.Version != segunda.Version);
+    Exigir((await a.Leer(pendiente.Version, default)).SequenceEqual("tercera"u8.ToArray()));
+}
 Console.WriteLine("Versiones A y B, acceso ajeno 403, pendiente, integridad e indisponibilidad correctos.");
+
+sealed class SinLectura() : AmazonS3Client("pacc-servicio-101", Environment.GetEnvironmentVariable("S3_A"),
+    new AmazonS3Config { ServiceURL = "http://127.0.0.1:19000", AuthenticationRegion = "us-east-1", ForcePathStyle = true })
+{
+    public override Task<GetObjectResponse> GetObjectAsync(GetObjectRequest request, CancellationToken ct) =>
+        throw new HttpRequestException("Interrupción simulada después del PUT");
+}
