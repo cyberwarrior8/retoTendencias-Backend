@@ -12,6 +12,8 @@ using Pacc.Application.Catalog.Contracts;
 using Pacc.Application.Catalog.Ports;
 using Pacc.Application.Identity.Commands;
 using Pacc.Application.Identity.Ports;
+using Pacc.Application.Interoperability.Commands;
+using Pacc.Application.Interoperability.Ports;
 using Pacc.Application.Planning.Commands;
 using Pacc.Application.Planning.Contracts;
 using Pacc.Application.Planning.Ports;
@@ -64,6 +66,11 @@ internal static class Persistencia
             config.GetValue("Planes:PublicacionInterna", builder.Environment.IsDevelopment())));
         builder.Services.AddScoped<IPublicaciones, Publicaciones>();
         builder.Services.AddScoped<DecidirVersion>();
+        if (builder.Environment.IsDevelopment())
+        {
+            builder.Services.AddScoped<IDgcp, GeneracionesDgcp>();
+            builder.Services.AddScoped<ExportarDgcp>();
+        }
         builder.Services.AddScoped<ICabeceras, Cabeceras>();
         builder.Services.AddScoped<AdministrarCabeceras>();
         builder.Services.AddScoped<ILineas, Lineas>();

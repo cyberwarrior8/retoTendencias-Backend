@@ -163,9 +163,21 @@ class Contract(unittest.TestCase):
         conflict = self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=2", bearer, 409)
         self.assertEqual(conflict["code"], "REVISION_OBSOLETA")
 
+    def test_dgcp_local(self):
+        root = "/api/v1/periodos/{id}/versiones/{versionId}/dgcp"
+        for method, suffix in (("post", ""), ("get", "/{referencia}"),
+                               ("get", "/{referencia}/archivo"), ("post", "/validar")):
+            endpoint = self.document["paths"][root + suffix][method]
+            self.assertEqual(endpoint["security"], [{"PaccOidc": []}])
+            self.assertIn("application/json", endpoint["responses"]["200"]["content"])
+        self.assertEqual(get(self.base, "/api/v1/periodos/1/versiones/1/dgcp/"
+                             "00000000-0000-0000-0000-000000000001")[0], 401)
+
     def test_disabled_outside_development(self):
         with server("Production") as base:
             self.assertEqual(get(base, DOC)[0], 404)
+            self.assertEqual(get(base, "/api/v1/periodos/1/versiones/1/dgcp/"
+                                 "00000000-0000-0000-0000-000000000001")[0], 404)
             self.assertEqual(get(base, ROUTE.format(id="REQ-A-01"), token("planificador-a"))[0], 404)
 
 

@@ -31,6 +31,7 @@ app.MapAuditoria();
 app.MapCompras();
 if (app.Environment.IsDevelopment())
 {
+    app.MapDgcp();
     app.MapOpenApi();
     app.MapContractExample();
 }
