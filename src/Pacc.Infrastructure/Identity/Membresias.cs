@@ -10,11 +10,35 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
 {
     public async Task<SesionAutorizada?> ConsultarAsync(string emisor, string sujeto, long emitido, CancellationToken ct)
     {
-        var inicial = await directorio.ConsultarAsync(emisor, sujeto, ct);
-        // Las cuentas institucionales de arranque y la plataforma tienen administración independiente.
-        if (inicial is { DepartamentoId: null })
-            return inicial;
+        var registro = await directorio.ConsultarAsync(emisor, sujeto, ct);
+        var inicial = registro?.Sesion;
         if (inicial is not null && !inicial.Permisos.Contains("sesion.consultar"))
+            return null;
+        // El origen de la cuenta es independiente de su alcance departamental.
+        if (registro is { Arranque: true, Sesion: var cuenta })
+        {
+            if (cuenta.DepartamentoId is not long nodo)
+                return cuenta;
+            if (cuenta.TenantId <= 0 || cuenta.Rol != "administrador")
+                return null;
+            return await db.EjecutarAsync<SesionAutorizada?>(cuenta.TenantId, async (c, tx, token) =>
+            {
+                await using var validar = new NpgsqlCommand("""
+                    SELECT 1 FROM pacc.organizacion
+                    WHERE tenant_id=$1 AND nodo_id=$2 AND tipo='departamento' AND activa
+                    """, c, tx);
+                validar.Parameters.AddWithValue(cuenta.TenantId);
+                validar.Parameters.AddWithValue(nodo);
+                if (await validar.ExecuteScalarAsync(token) is null)
+                    return null;
+                return cuenta with
+                {
+                    Permisos = cuenta.Permisos.Where(p =>
+                        p is "sesion.consultar" or "usuarios.consultar" or "usuarios.administrar").ToArray()
+                };
+            }, ct);
+        }
+        if (inicial is { TenantId: <= 0 })
             return null;
         var tenant = inicial?.TenantId ?? await ResolverAsync(emisor, sujeto, ct);
         if (tenant is null)

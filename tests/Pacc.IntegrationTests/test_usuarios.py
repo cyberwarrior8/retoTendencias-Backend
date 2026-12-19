@@ -108,10 +108,10 @@ class Usuarios(unittest.TestCase):
                                       "grant_type": "client_credentials"}).encode()
                     with dev.HTTP.open(issuer + "/protocol/openid-connect/token", form) as reply:
                         self.access = json.load(reply)["access_token"]
-                    self.check_flow(db, browser, issuer, mailbox)
+                    self.check_flow(db, browser, issuer, mailbox, directory, grants)
                 browser.close()
 
-    def check_flow(self, db, browser, issuer, mailbox):
+    def check_flow(self, db, browser, issuer, mailbox, directory, grants):
         self.assertEqual([item["tenantId"] for item in self.request()], [101])
         other = db.sql("SELECT usuario_id FROM pacc.usuario WHERE tenant_id=202")
         self.request(USERS + "/" + other, 404)
@@ -147,8 +147,36 @@ class Usuarios(unittest.TestCase):
         active = self.request(resource)
         self.assertEqual(active["estado"], "activo")
         edit = {"nombre": "Nombre editado", "departamentoId": 12, "revisionEsperada": active["revision"]}
+        # El origen de la cuenta administrativa no cambia al acotar su departamento.
+        admin = next(m for m in directory["miembros"] if m["rol"] == "administrador")
+
+        def scope(department):
+            admin["departamentoId"] = department
+            grants.write_text(json.dumps(directory))
+
+        for invalid in (13, 22, 999):
+            scope(invalid)
+            self.request(SESSION, 403)
+        scope(11)
+        scoped = self.request(SESSION)
+        self.assertEqual(scoped["departamentoId"], 11)
+        self.assertNotIn("instituciones.administrar", scoped["permisos"])
+        self.request("/api/v1/instituciones", 403)
+        self.request(resource, 422, edit, "PUT")
+        self.request(USERS, 422, payload | {"departamentoId": 12}, "POST")
+        current = self.request(resource, 200, edit | {"departamentoId": 11}, "PUT")
+        self.assertEqual(current["nombre"], edit["nombre"])
+        edit["revisionEsperada"] = current["revision"]
+        scope(None)
         self.request(resource, 422, edit | {"departamentoId": 22}, "PUT")
         updated = self.request(resource, 200, edit, "PUT")
+        scope(11)
+        self.assertNotIn(updated["id"], [item["id"] for item in self.request()])
+        self.request(resource, 404)
+        self.request(resource + "/acciones", 404,
+                     {"accion": "bloquear", "revisionEsperada": updated["revision"]}, "POST")
+        scope(None)
+        self.assertEqual(self.request(resource), updated)
         self.assertEqual(self.request(SESSION, user="nuevo")["departamentoId"], 12)
         self.request(resource, 409, edit, "PUT")
         pending = action(updated, "bloquear", 202, offline=True)
