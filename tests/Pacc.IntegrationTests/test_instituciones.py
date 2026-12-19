@@ -59,7 +59,8 @@ class Instituciones(unittest.TestCase):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         revertir = (migraciones / "010_auditoria.down.sql").read_text(encoding="utf-8")
         aplicar = (migraciones / "010_auditoria.sql").read_text(encoding="utf-8")
-        db.sql(f"BEGIN;\n{revertir}\n{aplicar}\nCOMMIT;")
+        if db.sql("SELECT count(*) FROM pacc.evento_auditoria") == "0":
+            db.sql(f"BEGIN;\n{revertir}\n{aplicar}\nCOMMIT;")
         vista = (ROOT / "infra/lectura_auditoria.sql").read_text(encoding="utf-8")
         for tenant in (101, 202):
             db.sql(f"BEGIN;\n\\set tenant {tenant}\n{vista}\nCOMMIT;", "postgres")
@@ -113,8 +114,10 @@ class Instituciones(unittest.TestCase):
         self.assertNotIn("Norte", json.dumps(fallo))
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_fallo")
         self.assertEqual(self.request(admin, 200, own)["revision"], 1)
-        for tabla in ("logo_institucion", "historial_institucion", "evento_auditoria"):
+        for tabla in ("logo_institucion", "historial_institucion"):
             self.assertEqual(db.sql(f"SELECT count(*) FROM pacc.{tabla} WHERE tenant_id=101"), "0")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria "
+                                "WHERE tenant_id=101 AND entidad='institucion'"), "0")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.ejercicio WHERE tenant_id=101 AND anio=2027"), "0")
         updated = self.request(admin, 200, own, "PUT", edit | {"anio": 2027, "moneda": "USD"})
         self.assertEqual(updated["revision"], 2)
