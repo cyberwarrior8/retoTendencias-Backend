@@ -20,7 +20,7 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
     public Task<ResultadoImportacion> ConsultarAsync(SesionAutorizada actor, string id, Guid referencia, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
-            var contexto = await Consultar(cn, tx, actor, id, referencia, 0, token);
+            var contexto = await Consultar(cn, tx, actor, id, referencia, token);
             if (contexto.Objetivo != id || contexto.Huella == null)
                 throw new FalloOperacion(404);
             return await Recuperar(cn, tx, actor, id, referencia, contexto, token);
@@ -43,7 +43,7 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
                     inicio.Parameters.AddWithValue(referencia);
                     await inicio.ExecuteNonQueryAsync(token);
                 }
-                var contexto = await Consultar(cn, tx, actor, id, referencia, carga.RevisionEsperada, token);
+                var contexto = await Consultar(cn, tx, actor, id, referencia, token);
                 if (contexto.Objetivo != null)
                 {
                     if (contexto.Objetivo != id || contexto.Revision - 1 != carga.RevisionEsperada ||
@@ -55,7 +55,8 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
                 }
 
                 var plantilla = new PlantillaRequerimientos(carga);
-                var catalogo = await Prevalidar(cn, tx, actor, carga, plantilla.Codigos, token);
+                var (anteriores, catalogo) = await Prevalidar(cn, tx, actor, carga, plantilla.Codigos, token);
+                contexto = contexto with { Anteriores = anteriores };
                 var lineas = plantilla.Validar(catalogo);
                 var huella = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
                 {
@@ -114,7 +115,7 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
     private static string Importe(decimal monto) => monto.ToString("F2", CultureInfo.InvariantCulture);
 
     private static async Task<Contexto> Consultar(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
-        string id, Guid referencia, long revision, CancellationToken ct)
+        string id, Guid referencia, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
             SELECT e.ejercicio_id,e.anio,r.periodo_id,e.moneda,coalesce(v.numero_lineas,0),
@@ -124,7 +125,7 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
             LEFT JOIN pacc.importacion_lineas i
                 ON (i.tenant_id,i.sujeto,i.referencia)=(o.tenant_id,o.sujeto,o.referencia)
             LEFT JOIN pacc.revision_requerimiento v ON v.tenant_id=r.tenant_id AND v.ejercicio_id=r.ejercicio_id
-                AND v.requerimiento_id=r.requerimiento_id AND v.revision=coalesce(o.revision-1,$6)
+                AND v.requerimiento_id=r.requerimiento_id AND v.revision=o.revision-1
             WHERE r.tenant_id=$1 AND r.departamento_id=$2 AND r.requerimiento_id=$3
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.TenantId);
@@ -132,7 +133,6 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(actor.Sujeto);
         cmd.Parameters.AddWithValue(referencia);
-        cmd.Parameters.AddWithValue(revision);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct))
             throw new FalloOperacion(404);
@@ -142,16 +142,17 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
             row.IsDBNull(10) ? null : row.GetFieldValue<int[]>(10));
     }
 
-    private static async Task<Dictionary<string, ReferenciaInsumo>> Prevalidar(NpgsqlConnection cn, NpgsqlTransaction tx,
-        SesionAutorizada actor, CargaLineas carga, string[] codigos, CancellationToken ct)
+    private static async Task<(int Anteriores, Dictionary<string, ReferenciaInsumo> Catalogo)> Prevalidar(
+        NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor, CargaLineas carga, string[] codigos, CancellationToken ct)
     {
+        int anteriores;
         await using (var cmd = new NpgsqlCommand("SELECT pacc.prevalidar_importacion($1,$2,$3,$4)", cn, tx))
         {
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(actor.DepartamentoId!.Value);
             cmd.Parameters.AddWithValue(carga.RequerimientoId);
             cmd.Parameters.AddWithValue(carga.RevisionEsperada);
-            await cmd.ExecuteNonQueryAsync(ct);
+            anteriores = (int)(await cmd.ExecuteScalarAsync(ct))!;
         }
         await using var catalogo = new NpgsqlCommand("""
             SELECT codigo_insumo,revision,nombre_insumo,codigo_unspsc,codigo_auxiliar,codigo_unidad
@@ -165,7 +166,7 @@ public sealed class Importaciones(BaseInstitucional db) : IImportaciones
         while (await rows.ReadAsync(ct))
             resultado.Add(rows.GetString(0), new(rows.GetInt64(1), rows.GetString(2),
                 rows.GetString(3), rows.GetString(4), rows.GetString(5)));
-        return resultado;
+        return (anteriores, resultado);
     }
 
     private static async Task<ResultadoImportacion> Recuperar(NpgsqlConnection cn, NpgsqlTransaction tx,

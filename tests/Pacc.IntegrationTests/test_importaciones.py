@@ -1,6 +1,7 @@
 """BE-03-04. Prevalidación y aplicación atómica por un planificador autenticado."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -63,6 +64,8 @@ class Importaciones(EscenarioBorrador):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.linea_requerimiento"), "0")
         self.assertEqual(self.request(A, 200, header)["revision"], 1)
 
+        self.pending_revision(db, create())
+        self.exact_numbers(create)
         large = create()
         near = ("\ufeff" + HEADER + ROW.replace("Resma", "A" * 940) * 5000).encode()
         self.assertTrue(4_900_000 <= len(near) <= 5_000_000)
@@ -146,8 +149,8 @@ class Importaciones(EscenarioBorrador):
         self.assertEqual(self.upload(**query, preview=preview), result)
         self.assertEqual(self.upload(**query), result)
         self.assertEqual(self.request(A, 200, operation_path), result)
-        self.assertEqual(db.sql("SELECT count(*),sum(cardinality(filas)) FROM pacc.importacion_lineas"), "6|5006")
-        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='importar_lineas'"), "6")
+        self.assertEqual(db.sql("SELECT count(*),sum(cardinality(filas)) FROM pacc.importacion_lineas"), "8|5008")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='importar_lineas'"), "8")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.movimiento_presupuestario"), "0")
         [planner] = self.request(ADMIN, 200, "/api/v1/usuarios")
         self.request(ADMIN, 200, f"/api/v1/usuarios/{planner['id']}/permisos", "PUT",
@@ -155,6 +158,64 @@ class Importaciones(EscenarioBorrador):
                       "revisionEsperada": planner["revision"]})
         self.upload(403, **query, preview=preview)
         self.request(A, 403, operation_path)
+
+    def exact_numbers(self, create):
+        # Tanto la variante de columna como la de Control conservan el literal XML.
+        for short, price, quantity, amount in [
+                (False, "99999999999999.99", "1.0000", "99999999999999.99"),
+                (True, "1.00", "99999999999999.9999", "100000000000000.00")]:
+            detail = create()
+            address = "DEF" if short else "EFG"
+            cells = {key + "2": ("n", value) for key, value in zip(address, [price, quantity, "0"])}
+            xlsx = excel("PACC-REQ-V1" if short else None, short, cells)
+            args = dict(content=xlsx, fmt="xlsx", path=detail + "/importaciones", ref=str(uuid4()))
+            csv = (HEADER + ROW.replace("10.01,0.5,1.5", f"{price},{quantity},0")).encode()
+            self.assertEqual(self.upload(content=csv, path=args["path"])["montoAnual"], amount)
+            proposal = self.upload(**args)
+            self.assertEqual(proposal["montoAnual"], amount)
+            self.assertEqual(self.upload(**args, preview=proposal)["montoAnual"], amount)
+            [saved] = self.request(A, 200, detail + "/lineas")["lineas"]
+            self.assertEqual((saved["precioUnitario"], saved["cantidadT1"]), (price, quantity))
+
+    def pending_revision(self, db, detail):
+        # Una edición todavía no confirmada mantiene bloqueada la cabecera. La prevalidación
+        # debe contar las líneas de la revisión que encuentra tras adquirir ese bloqueo.
+        rid = detail.rsplit("/", 1)[1]
+        update = f"""BEGIN;
+            SET LOCAL pacc.tenant_id='101';
+            SET LOCAL pacc.ip='127.0.0.1';
+            SET LOCAL pacc.correlacion='edicion-concurrente';
+            SELECT pacc.guardar_lineas(101,'editor',11,'{rid}',1,gen_random_uuid(),'ensayo',
+                '[{{"posicion":0,"codigo_insumo":"PAPEL","revision_insumo":1,"rubro":"Oficina",
+                   "precio_unitario":10.01,"cantidad_t1":0.5,"cantidad_t2":1.5,
+                   "cantidad_t3":0,"cantidad_t4":0,"importe_anual":20.03}}]'::jsonb);
+            SELECT pg_advisory_xact_lock(2103,4);
+            DO $$
+            DECLARE limite timestamptz := clock_timestamp()+interval '8 seconds';
+            BEGIN
+                LOOP
+                    PERFORM pg_stat_clear_snapshot();
+                    EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
+                        AND usename='pacc_app' AND pg_backend_pid()=ANY(pg_blocking_pids(pid)));
+                    IF clock_timestamp()>limite THEN RAISE EXCEPTION 'La API no esperó la cabecera'; END IF;
+                    PERFORM pg_sleep(0.02);
+                END LOOP;
+            END $$;
+            COMMIT;"""
+        with ThreadPoolExecutor(1) as workers:
+            pending = workers.submit(db.sql, update)
+            deadline = time.monotonic() + 6
+            while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                    AND classid=2103 AND objid=4 AND objsubid=2 AND granted)""") != "t":
+                if pending.done():
+                    self.fail(pending.result())
+                if time.monotonic() > deadline:
+                    self.fail("No se observó la edición pendiente")
+                time.sleep(0.04)
+            preview = self.upload(revision=2, path=detail + "/importaciones")
+            pending.result()
+        self.assertEqual(preview["lineasAnteriores"], 1)
+        self.assertEqual(self.request(A, 200, detail)["revision"], 2)
 
     def bad_files(self):
         for data, fmt, code in [
@@ -174,6 +235,10 @@ class Importaciones(EscenarioBorrador):
             (2, "precio_unitario", "CELDA_ERROR"), (2, "cantidad_t2", "CELDA_ERROR"),
             (2, "cantidad_t3", "FORMULA_NO_PERMITIDA")])
         self.assertEqual([e["valor"] for e in errors], ["#VALUE!", "#REF!", "=1+2"])
+        for address, field in [("E2", "precio_unitario"), ("F2", "cantidad_t1")]:
+            tiny = excel(changes={address: ("n", "1e-400")})
+            [error] = self.upload(422, tiny, "xlsx")["errores"]
+            self.assertEqual((error["fila"], error["campo"], error["valor"]), (2, field, "1e-400"))
         data = (HEADER + ROW + ROW.replace("PAPEL", "DESCONOCIDO") + ROW.replace("10.01", '"10,01"')
                 + ROW.replace("0.5", "0.00001") + ROW.replace("Resma", "@funcion")).encode()
         invalid = self.upload(422, data)
