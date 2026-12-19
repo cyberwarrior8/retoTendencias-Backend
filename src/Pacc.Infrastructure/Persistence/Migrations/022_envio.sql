@@ -178,6 +178,11 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Catálogo modificado' USING ERRCODE='PT004',COLUMN='lineas';
     END IF;
+    -- Una reactivación del maestro puede incorporar a la vez un nuevo techo general.
+    PERFORM pacc.comprobar_saldo(r,v,total);
+    IF hoy IS DISTINCT FROM (clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date THEN
+        RAISE EXCEPTION 'Cambió la fecha de vigencia' USING ERRCODE='40001';
+    END IF;
     PERFORM pacc.exigir_periodo_abierto(institucion,r.ejercicio_id,r.periodo_id);
     PERFORM pacc.registrar_transicion(r,v,operador,operacion,'EnviarRevision','en_revision',comentario,total);
 END $$;

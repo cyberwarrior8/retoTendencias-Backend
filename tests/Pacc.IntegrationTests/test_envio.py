@@ -112,6 +112,7 @@ class Envio(EscenarioBorrador):
 
         self.assertEqual(before, balances(db))
         self.competing_change(db, expensive + "/acciones")
+        self.new_limit(db, draft)
         before = balances(db)
         self.request(ADMIN, 200, ITEMS + "/PAPEL", "PUT", operation(ITEM, revisionEsperada=1, estado="INACTIVO"))
         self.assertEqual(self.request(A, 409, expensive + "/acciones", "POST", send(3))["code"],
@@ -129,10 +130,42 @@ class Envio(EscenarioBorrador):
         # Antes falta saldo. Al terminar hay saldo pero el insumo ya no está vigente.
         db.sql(CONTEXT + """UPDATE pacc.techo SET monto=10,revision=revision+1
             WHERE tenant_id=101 AND fuente_id IS NOT NULL""")
-        update = CONTEXT + """
-            BEGIN;
+        change = """
             UPDATE pacc.techo SET monto=20.03,revision=revision+1 WHERE tenant_id=101 AND fuente_id IS NOT NULL;
             UPDATE pacc.unidades_medida SET activo=false WHERE tenant_id=101 AND codigo_unidad='RES';
+        """
+        self.check_race(db, path, send(3), change, "INSUMO_ACTUALIZADO")
+        db.sql("UPDATE pacc.unidades_medida SET activo=true WHERE tenant_id=101 AND codigo_unidad='RES'")
+
+    def new_limit(self, db, draft):
+        year, source = draft["ejercicioId"], draft["fuenteId"]
+        project = int(db.sql(CONTEXT + f"""INSERT INTO pacc.proyecto(tenant_id,ejercicio_id,codigo,nombre)
+            VALUES (101,{year},'P2','Segundo proyecto') RETURNING proyecto_id"""))
+        db.sql(CONTEXT + f"""INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,proyecto_id,fuente_id,monto,sujeto)
+            VALUES (101,{year},'DOP','PROYECTO',{project},{source},100,'presupuesto')""")
+        created = self.request(A, 201, ROUTE, "POST", operation(draft, proyectoId=project))
+        route = ROUTE + "/" + created["requerimientoId"]
+        self.request(A, 200, route + "/lineas", "PUT", save(1, PAPER))
+        db.sql("UPDATE pacc.unidades_medida SET activo=false WHERE tenant_id=101 AND codigo_unidad='RES'")
+        # Barrera solo en la base desechable. La primera comprobación ya leyó todos los techos.
+        original = db.sql("""SELECT pg_get_functiondef(
+            'pacc.comprobar_saldo(pacc.requerimiento,pacc.revision_requerimiento,numeric)'::regprocedure)""")
+        tail = original.rindex("END")
+        db.sql(original[:tail] + "PERFORM pg_advisory_xact_lock(2204,401);\n" + original[tail:])
+        change = f"""
+            UPDATE pacc.unidades_medida SET activo=true WHERE tenant_id=101 AND codigo_unidad='RES';
+            INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,proyecto_id,monto,sujeto)
+                VALUES (101,{year},'DOP','PROYECTO',{project},0,'presupuesto');
+        """
+        try:
+            error = self.check_race(db, route + "/acciones", send(2), change, "PRESUPUESTO_INSUFICIENTE")
+            self.assertIn("PROYECTO", error["errors"]["montoAnual"][0])
+            self.assertEqual(self.request(A, 200, route)["revision"], 2)
+        finally:
+            db.sql(original)
+
+    def check_race(self, db, path, data, change, expected):
+        update = CONTEXT + "BEGIN;" + change + """
             SELECT pg_advisory_xact_lock(2204,401);
             DO $$
             DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
@@ -146,7 +179,6 @@ class Envio(EscenarioBorrador):
                 END LOOP;
             END $$;
             COMMIT;"""
-        data = send(3)
         with ThreadPoolExecutor(1) as workers:
             pending = workers.submit(db.sql, update)
             deadline = time.monotonic() + 5
@@ -159,11 +191,12 @@ class Envio(EscenarioBorrador):
                 time.sleep(0.04)
             error = self.request(A, 409, path, "POST", data)
             pending.result()
-        self.assertEqual(error["code"], "INSUMO_ACTUALIZADO")
+        self.assertEqual(error["code"], expected)
         self.request(A, 404, path + "/" + data["referenciaOperacion"])
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.transicion_requerimiento"), "1")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.movimiento_presupuestario"), "0")
-        db.sql("UPDATE pacc.unidades_medida SET activo=true WHERE tenant_id=101 AND codigo_unidad='RES'")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='EnviarRevision'"), "1")
+        return error
 
 
 if __name__ == "__main__":
