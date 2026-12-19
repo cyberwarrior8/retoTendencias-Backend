@@ -218,6 +218,142 @@
         ]
       }
     },
+    "/api/v1/auditoria": {
+      "get": {
+        "tags": [
+          "Auditoría"
+        ],
+        "summary": "Consultar eventos confirmados de la institución como auditor",
+        "description": "Actor y acción exactos. Desde inclusivo y hasta exclusivo en ISO 8601 con zona. Orden descendente por instante e identificador. Conserve los filtros y pase siguiente como cursor. Límite de 1 a 100, predeterminado 25. Los campos restringidos no se incluyen en los valores.",
+        "operationId": "ConsultarAuditoria",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "accion",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaAuditoria"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/ejemplos/requerimientos/{id}": {
       "get": {
         "tags": [
@@ -10396,6 +10532,78 @@
         },
         "additionalProperties": false
       },
+      "EventoAuditoria": {
+        "required": [
+          "eventoId",
+          "actor",
+          "instante",
+          "accion",
+          "entidad",
+          "clave",
+          "revision",
+          "correlacion",
+          "anterior",
+          "posterior"
+        ],
+        "type": "object",
+        "properties": {
+          "eventoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "instante": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accion": {
+            "type": "string"
+          },
+          "entidad": {
+            "type": "string"
+          },
+          "clave": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "correlacion": {
+            "type": "string"
+          },
+          "anterior": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Instantanea"
+              }
+            ]
+          },
+          "posterior": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Instantanea"
+              }
+            ]
+          }
+        }
+      },
       "ExclusionPlan": {
         "required": [
           "requerimiento",
@@ -10701,6 +10909,24 @@
         "properties": {
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "Instantanea": {
+        "required": [
+          "valores",
+          "hayCamposRestringidos"
+        ],
+        "type": "object",
+        "properties": {
+          "valores": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "hayCamposRestringidos": {
+            "type": "boolean"
           }
         }
       },
@@ -11209,6 +11435,27 @@
           },
           "importe": {
             "type": "string"
+          }
+        }
+      },
+      "PaginaAuditoria": {
+        "required": [
+          "eventos",
+          "siguiente"
+        ],
+        "type": "object",
+        "properties": {
+          "eventos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventoAuditoria"
+            }
+          },
+          "siguiente": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -12403,6 +12650,9 @@
     },
     {
       "name": "Usuarios"
+    },
+    {
+      "name": "Auditoría"
     },
     {
       "name": "ContractEndpoints"

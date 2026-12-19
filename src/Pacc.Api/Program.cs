@@ -26,6 +26,7 @@ app.MapTransiciones();
 app.MapAvisos();
 app.MapCatalogo();
 app.MapPresupuesto();
+app.MapAuditoria();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
