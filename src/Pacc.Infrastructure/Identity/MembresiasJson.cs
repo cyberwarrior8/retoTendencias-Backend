@@ -1,11 +1,10 @@
 using System.Text.Json;
 using Pacc.Application.Identity.Contracts;
-using Pacc.Application.Identity.Ports;
 
 namespace Pacc.Infrastructure.Identity;
 
 // Adaptador local. El archivo autorizado se vuelve a leer en cada solicitud para aplicar revocaciones.
-public sealed class MembresiasJson(string? ruta) : IMembresias
+public sealed class MembresiasJson(string? ruta)
 {
     private sealed record Directorio(string Emisor, SesionAutorizada[] Miembros);
 

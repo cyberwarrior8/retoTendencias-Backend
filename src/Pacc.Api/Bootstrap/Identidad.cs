@@ -3,9 +3,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Pacc.Api.Auth;
 using Pacc.Api.Endpoints;
+using Pacc.Application.Identity.Commands;
 using Pacc.Application.Identity.Contracts;
 using Pacc.Application.Identity.Ports;
 using Pacc.Infrastructure.Identity;
+using Pacc.Infrastructure.Persistence;
+using Pacc.Infrastructure.Persistence.Repositories;
 
 namespace Pacc.Api.Bootstrap;
 
@@ -78,7 +81,16 @@ internal static class Identidad
                 return Task.CompletedTask;
             };
         });
-        builder.Services.AddSingleton<IMembresias>(new MembresiasJson(options["MembershipsPath"]));
+        builder.Services.AddSingleton(new MembresiasJson(options["MembershipsPath"]));
+        builder.Services.AddScoped<IMembresias, Membresias>();
+        builder.Services.AddScoped<IUsuarios>(sp =>
+            new Usuarios(sp.GetRequiredService<BaseInstitucional>(), issuer ?? ""));
+        builder.Services.AddScoped<AdministrarUsuarios>();
+        builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        builder.Services.AddScoped<IProveedorIdentidad>(sp =>
+            new KeycloakUsuarios(sp.GetRequiredService<IHttpClientFactory>().CreateClient("usuarios-idp"),
+                issuer ?? "", options["UsersSecret"], local));
         builder.Services.AddScoped<IAuthorizationHandler, VerificarSesion>();
         builder.Services.AddAuthorizationBuilder().SetDefaultPolicy(
             new AuthorizationPolicyBuilder(Scheme).RequireAuthenticatedUser()

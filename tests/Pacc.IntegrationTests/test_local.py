@@ -31,7 +31,7 @@ class Copies(unittest.TestCase):
             original = volumes(first)
             self.assertEqual(original, volumes(first))
             other = volumes(second)
-            for key in ("pg", "objects"):
+            for key in ("pg", "objects", "keycloak-data"):
                 self.assertNotEqual(original[key], other[key])
 
 

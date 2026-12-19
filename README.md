@@ -2,7 +2,7 @@
 
 La [guía de administración institucional](docs/BE-01-02.md) explica el alta, el ejercicio, la baja y la recuperación. El arranque local aplica las migraciones y prepara las instituciones sintéticas en la base de Compose. Una copia gestionada manualmente debe mantener su propio ciclo de migraciones.
 
-La [guía de identidad de SEC-01-01](docs/SEC-01-01.md) explica la sesión OIDC, las cuentas sintéticas, el permiso revocable y la prueba de integración. Si actualiza una copia existente, detenga el entorno con `python infra/dev.py down` antes de ejecutar `up` para que Keycloak importe los nuevos usuarios y la audiencia de la API.
+La [guía de identidad de SEC-01-01](docs/SEC-01-01.md) explica la sesión OIDC y las cuentas de arranque. La [guía de usuarios de BE-01-03](docs/BE-01-03.md) cubre invitaciones, cambios de departamento, bloqueos y recuperación. Al actualizar desde una versión sin volumen de Keycloak, ejecute `python infra/dev.py down` antes de ejecutar `up`. El primer arranque importa el realm y los siguientes conservan las cuentas.
 
 ## Arranque local de INF-01-01
 
@@ -15,7 +15,7 @@ python infra/dev.py up
 
 `verify` compila la solución, inicia los cuatro servicios, prueba la API, detiene y recupera el Mailpit de este proyecto y comprueba cinco veces la disponibilidad. Deja los contenedores activos y termina su proceso de API. Ejecútelo con el puerto 15080 libre y sin otras pruebas de correo en curso. `up` también funciona directamente desde un clon nuevo y mantiene la API en primer plano. Espere el mensaje `{'status': 'ready'}`.
 
-En otra terminal ejecute `python infra/dev.py check` para repetir el muestreo o `python infra/dev.py ps` para ver los contenedores. Detenga la API con Ctrl+C y ejecute `python infra/dev.py down` para retirar los contenedores conservando los volúmenes de PostgreSQL y MinIO.
+En otra terminal ejecute `python infra/dev.py check` para repetir el muestreo o `python infra/dev.py ps` para ver los contenedores. Detenga la API con Ctrl+C y ejecute `python infra/dev.py down` para retirar los contenedores conservando los volúmenes de PostgreSQL, Keycloak y MinIO.
 
 | Servicio local | Acceso desde el host | Prueba de disponibilidad |
 |---|---|---|
@@ -28,7 +28,7 @@ En otra terminal ejecute `python infra/dev.py check` para repetir el muestreo o 
 ## Datos locales y diagnóstico
 
 - `init`, `up` y `verify` generan un nombre de proyecto Compose y claves aleatorias en `.local/dev.env` y el realm en `.local/pacc-realm.json`. Conserve la carpeta privada e ignorada por Git. [El ejemplo](infra/.env.example) enumera las claves. No comparta archivos generados, volcados de variables ni la salida completa de Compose config.
-- Las cuentas `planificador-a` y `planificador-b` usan `USER_A` y `USER_B`. Cliente público `pacc-spa`, PKCE S256, retorno local en `http://localhost:5173/*`. El realm vuelve a importarse al recrear el contenedor. La consola local de objetos usa `pacc-local` y `S3_PASSWORD`.
+- Las cuentas `planificador-a` y `planificador-b` usan `USER_A` y `USER_B` en el primer arranque. Cliente público `pacc-spa`, PKCE S256, retorno local en `http://localhost:5173/*`. El secreto `OIDC_USERS` corresponde al cliente confidencial de la API. La consola local de objetos usa `pacc-local` y `S3_PASSWORD`.
 - PostgreSQL inicializa roles y [datos ficticios](tests/Fixtures/local.sql) solo con un volumen vacío. `postgres` administra, `pacc_migration` puede crear esquemas y `pacc_app` solo lee la tabla de demostración. Las claves son `PG_ADMIN`, `PG_MIGRATION` y `PG_APP`. Si pierde el archivo, recupérelo o use un nuevo proyecto Compose con volúmenes vacíos. Cambiar variables deja las credenciales anteriores en el volumen existente.
 - Para revisar las dos instituciones ejecute `docker compose --env-file .local/dev.env -f infra/compose.yaml exec postgres psql -U pacc_app -d pacc -c "TABLE demo.instituciones"`. La tabla de ensayo contiene solo referencias ficticias a expedientes y destinatarios. Las migraciones funcionales comienzan en DB-01-01.
 - Durante el inicio de Keycloak se espera un 503 transitorio. Si persiste, consulte `services` en la respuesta de disponibilidad y ejecute `docker compose --env-file .local/dev.env -f infra/compose.yaml logs --tail 30 keycloak` sustituyendo el nombre según corresponda. Si falla el arranque de Docker, revise el motor Linux, los puertos de la tabla y el acceso a registros. Si falla MinIO, repita `up` tras recuperar la conexión. Nunca use claves institucionales.
