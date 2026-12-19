@@ -19,6 +19,7 @@ app.MapInstituciones();
 app.MapUsuarios();
 app.MapOrganizacion();
 app.MapPeriodos();
+app.MapCabeceras();
 app.MapCatalogo();
 app.MapPresupuesto();
 if (app.Environment.IsDevelopment())
