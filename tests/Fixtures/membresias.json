@@ -14,7 +14,11 @@
       "permisos": [
         "sesion.consultar",
         "requerimientos.consultar",
-        "requerimientos.editar"
+        "requerimientos.editar",
+        "requerimientos.enviar",
+        "catalogo.consultar",
+        "techos.consultar",
+        "periodos.consultar"
       ]
     },
     {
@@ -26,7 +30,11 @@
       "permisos": [
         "sesion.consultar",
         "requerimientos.consultar",
-        "requerimientos.editar"
+        "requerimientos.editar",
+        "requerimientos.enviar",
+        "catalogo.consultar",
+        "techos.consultar",
+        "periodos.consultar"
       ]
     },
     {
@@ -39,8 +47,16 @@
         "sesion.consultar",
         "instituciones.consultar",
         "instituciones.administrar",
+        "roles.administrar",
+        "usuarios.consultar",
         "usuarios.administrar",
         "organizacion.administrar",
+        "catalogo.consultar",
+        "catalogo.administrar",
+        "techos.consultar",
+        "techos.administrar",
+        "auditoria.consultar",
+        "periodos.consultar",
         "periodos.administrar"
       ]
     },

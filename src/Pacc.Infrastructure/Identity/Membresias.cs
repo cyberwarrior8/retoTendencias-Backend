@@ -58,18 +58,20 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
             activar.Parameters.AddWithValue(emitido);
             await activar.ExecuteNonQueryAsync(token);
             await using var cmd = new NpgsqlCommand("""
-                SELECT departamento_id FROM pacc.usuario
-                WHERE tenant_id=$1 AND emisor=$2 AND sujeto=$3 AND revocado_hasta < $4 AND estado='activo'
+                SELECT u.departamento_id,u.rol,u.permisos,r.ambito FROM pacc.usuario u
+                JOIN pacc.rol_delegable r ON r.rol=u.rol AND u.permisos <@ r.permisos
+                WHERE u.tenant_id=$1 AND u.emisor=$2 AND u.sujeto=$3 AND u.revocado_hasta < $4 AND u.estado='activo'
                 """, c, tx);
             cmd.Parameters.AddWithValue(tenant.Value);
             cmd.Parameters.AddWithValue(iss);
             cmd.Parameters.AddWithValue(sujeto);
             cmd.Parameters.AddWithValue(emitido);
-            if (await cmd.ExecuteScalarAsync(token) is not long departamento)
+            await using var acceso = await cmd.ExecuteReaderAsync(token);
+            if (!await acceso.ReadAsync(token))
                 return null;
-            return inicial is null
-                ? new SesionAutorizada(sujeto, tenant.Value, "", "sin_rol", departamento, ["sesion.consultar"])
-                : inicial with { DepartamentoId = departamento };
+            long? departamento = acceso.GetString(3) == "institucion" ? null : acceso.GetInt64(0);
+            return new SesionAutorizada(sujeto, tenant.Value, "", acceso.GetString(1), departamento,
+                ["sesion.consultar", .. acceso.GetFieldValue<string[]>(2)]);
         }, ct);
     }
 
