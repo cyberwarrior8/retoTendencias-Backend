@@ -39,6 +39,8 @@ internal static class Persistencia
         builder.Services.AddSingleton<BaseInstitucional>();
         builder.Services.AddScoped<ITransiciones, Transiciones>();
         builder.Services.AddScoped<DecidirRequerimiento>();
+        builder.Services.AddScoped<ISeguimiento, Seguimiento>();
+        builder.Services.AddScoped<ConsultarSeguimiento>();
         builder.Services.AddScoped<IPresupuesto, Presupuesto>();
         builder.Services.AddScoped<AdministrarPresupuesto>();
         builder.Services.AddScoped<IInstituciones, Instituciones>();
