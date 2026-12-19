@@ -4,6 +4,7 @@ using Pacc.Api.Endpoints;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddLocalHealth();
 builder.AddPersistencia();
+builder.AddArchivos();
 builder.AddAvisos();
 builder.AddIdentidad();
 if (builder.Environment.IsDevelopment())
@@ -29,6 +30,7 @@ app.MapCatalogo();
 app.MapPresupuesto();
 app.MapAuditoria();
 app.MapCompras();
+app.MapDocumentos();
 if (app.Environment.IsDevelopment())
 {
     app.MapDgcp();

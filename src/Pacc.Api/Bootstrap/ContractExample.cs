@@ -79,6 +79,13 @@ internal static class ContractExample
                 }
                 EjemplosCatalogo.Aplicar(doc);
                 EjemplosCabecera.Aplicar(doc);
+                var adjuntar = doc.Paths["/api/v1/expedientes/{id}/cargas/{referencia}/contenido"].Operations![HttpMethod.Put];
+                var descargar = doc.Paths["/api/v1/expedientes/{id}/documentos/{documentoId}/versiones/{version}/contenido"]
+                    .Operations![HttpMethod.Get];
+                adjuntar.RequestBody!.Content!["application/octet-stream"].Schema =
+                    new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+                descargar.Responses!["200"].Content!["application/octet-stream"].Schema =
+                    new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
                 var accion = doc.Paths[CabeceraEndpoints.Path + "/{id}/acciones"].Operations![HttpMethod.Post];
                 accion.RequestBody!.Content!["application/json"].Example = JsonSerializer.SerializeToNode(new
                 {

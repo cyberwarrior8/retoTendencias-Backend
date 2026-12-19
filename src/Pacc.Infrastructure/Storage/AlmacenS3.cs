@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Pacc.Application.Documents.Ports;
@@ -24,13 +25,21 @@ public sealed class AlmacenS3(long tenant, IAmazonS3 cliente, string bucket) : I
             throw new ArgumentException("Documento vacío");
         var hash = Convert.ToHexString(SHA256.HashData(contenido));
         using var stream = new MemoryStream(contenido, writable: false);
-        var resultado = await cliente.PutObjectAsync(new PutObjectRequest
+        PutObjectResponse resultado;
+        try
         {
-            BucketName = bucket,
-            Key = clave,
-            InputStream = stream,
-            ContentType = "application/octet-stream"
-        }, ct);
+            resultado = await cliente.PutObjectAsync(new PutObjectRequest
+            {
+                BucketName = bucket,
+                Key = clave,
+                InputStream = stream,
+                ContentType = "application/octet-stream"
+            }, ct);
+        }
+        catch (Exception ex) when (ex is AmazonServiceException or AmazonClientException or HttpRequestException)
+        {
+            throw new IOException("No se obtuvo el recibo del almacén", ex);
+        }
         var version = new VersionObjeto(objeto, resultado.VersionId, contenido.LongLength, hash);
         EstadoObjeto estado;
         try
@@ -57,7 +66,7 @@ public sealed class AlmacenS3(long tenant, IAmazonS3 cliente, string bucket) : I
             await Leer(version, ct);
             return EstadoObjeto.Disponible;
         }
-        catch (AmazonS3Exception error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        catch (ObjetoAusente)
         {
             return EstadoObjeto.Pendiente;
         }
@@ -69,6 +78,22 @@ public sealed class AlmacenS3(long tenant, IAmazonS3 cliente, string bucket) : I
     }
 
     public async Task<byte[]> Leer(VersionObjeto version, CancellationToken ct)
+    {
+        try
+        {
+            return await LeerVersion(version, ct);
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            throw new ObjetoAusente();
+        }
+        catch (Exception ex) when (ex is AmazonServiceException or AmazonClientException or HttpRequestException)
+        {
+            throw new IOException("No se obtuvo la versión del almacén", ex);
+        }
+    }
+
+    private async Task<byte[]> LeerVersion(VersionObjeto version, CancellationToken ct)
     {
         var clave = Clave(version.Objeto);
         if (string.IsNullOrWhiteSpace(version.Version) || version.Version == "null")

@@ -50,6 +50,8 @@ class EscenarioBorrador(unittest.TestCase):
                 series += ("032_dgcp",)
             if "031_procesos" in series and "033_solicitudes" not in series:
                 series += ("033_solicitudes",)
+            if "031_procesos" in series and "034_documentos" not in series:
+                series += ("034_documentos",)
             if "033_solicitudes" in series and "035_ejecucion" not in series:
                 series += ("035_ejecucion",)
             for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:

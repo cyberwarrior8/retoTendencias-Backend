@@ -10,6 +10,8 @@ public sealed class ConfirmacionPendiente(VersionObjeto version, EstadoObjeto es
     public EstadoObjeto Estado { get; } = estado;
 }
 
+public sealed class ObjetoAusente() : IOException("Versión no encontrada");
+
 public interface IAlmacenObjetos
 {
     Task<VersionObjeto> Guardar(Objeto objeto, byte[] contenido, CancellationToken ct);

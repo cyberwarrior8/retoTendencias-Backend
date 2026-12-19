@@ -86,6 +86,17 @@ class Contract(unittest.TestCase):
         cls.document = get(cls.base, DOC)[2]
         cls.operation = cls.document["paths"][ROUTE]["get"]
 
+    def test_documentos(self):
+        paths = self.document["paths"]
+        root = "/api/v1/expedientes/{id}"
+        upload = paths[root + "/cargas/{referencia}/contenido"]["put"]
+        download = paths[root + "/documentos/{documentoId}/versiones/{version}/contenido"]["get"]
+        for body in (upload["requestBody"], download["responses"]["200"]):
+            self.assertEqual(body["content"]["application/octet-stream"]["schema"]["format"], "binary")
+        fields = self.document["components"]["schemas"]["Documento"]["properties"]
+        self.assertTrue({"version", "estadoCarga", "estadoObjeto", "descargable", "vigencia"}.issubset(fields))
+        self.assertFalse({"versionObjeto", "carpetaObjetos", "clave"}.intersection(fields))
+
     def test_snapshot(self):
         self.assertEqual(self.document, json.loads(SNAPSHOT.read_text(encoding="utf-8")))
         self.assertEqual(self.operation["security"], [{"ContratoLocal": []}])

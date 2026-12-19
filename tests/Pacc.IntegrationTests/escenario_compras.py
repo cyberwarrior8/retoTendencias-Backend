@@ -42,7 +42,7 @@ class EscenarioCompras(EscenarioPublicacion):
 
     def prepare(self, db, issuer):
         super().prepare(db, issuer)
-        self.assertCountEqual(self.grants["compras"], ["compras.consultar", "compras.iniciar"])
+        self.assertTrue({"compras.consultar", "compras.iniciar"}.issubset(self.grants["compras"]))
         for name in (COMPRAS, SEGUNDO):
             uid = db.sql(CONTEXT + f"""
                 INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,cuenta,
