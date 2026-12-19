@@ -186,7 +186,7 @@ class Resoluciones(EscenarioAprobacion):
             101,{self.draft['ejercicioId']},'DOP',11,{self.draft['proyectoId']},{self.draft['fuenteId']},
             '{route.rsplit('/', 1)[1]}',4,20.03,'reserva-anterior','presupuesto')""")
         before = balances(db)
-        for action in ("Observar", "Rechazar"):
+        for action in ("Observar", "Rechazar", "AprobarPresupuesto"):
             error = self.request(PRESUPUESTO, 409, path, "POST", decide(action, 4, "Revisar saldo"))
             self.assertEqual(error["code"], "RESERVA_EXISTENTE")
         self.assertEqual(len(self.request(A, 200, route + "/cronologia")), 4)

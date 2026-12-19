@@ -1,5 +1,5 @@
 -- Ejecutar una vez en una base desechable con aislamiento.sql y socket local.
--- dblink es exclusivo de la prueba. Las dos conexiones de aprobación usan pacc_app.
+-- dblink es exclusivo de la prueba. Tras 025 solo el propietario llama directamente a 009.
 \set ON_ERROR_STOP on
 BEGIN;
 \ir ../Fixtures/clasificadores.sql
@@ -33,20 +33,20 @@ BEGIN
 END $$;
 DO $$
 DECLARE
-    conexion text := 'dbname=' || current_database() || ' user=pacc_app';
+    conexion text := 'dbname=' || current_database() || ' user=pacc_migration';
     contexto text := 'BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout=''15s'';
         SET LOCAL pacc.ip=''127.0.0.1''; SET LOCAL pacc.sujeto=''presupuesto-a'';
         SET LOCAL pacc.correlacion=''db-03-03-concurrencia'';
-        DO $ctx$ BEGIN PERFORM pacc.fijar_contexto(101); END $ctx$';
+        SET LOCAL pacc.tenant_id=''101''';
     consulta text := $sql$
         SELECT pacc.reservar_presupuesto(101,1001,'DOP',11,proyecto_id,NULL,%L,2,60,%L,'presupuesto-a')
-        FROM pacc.proyecto WHERE ejercicio_id=1001 AND codigo='PR-01'
+        FROM pacc.proyecto WHERE tenant_id=101 AND ejercicio_id=1001 AND codigo='PR-01'
     $sql$;
     primera text := format(consulta,'REQ-1','op-1');
     con_fuente text := $sql$
         SELECT pacc.reservar_presupuesto(101,1002,'DOP',11,proyecto_id,fuente_id,'REQ-3',2,60,'op-3','presupuesto-a')
         FROM pacc.proyecto JOIN pacc.fuente USING (tenant_id,ejercicio_id)
-        WHERE ejercicio_id=1002
+        WHERE tenant_id=101 AND ejercicio_id=1002
     $sql$;
     ganador uuid;
     repeticion uuid;
@@ -94,10 +94,10 @@ BEGIN
     PERFORM dblink_exec('a',contexto);
     PERFORM dblink_exec('a',$sql$
         UPDATE pacc.techo SET monto=100, revision=revision+1
-        WHERE ejercicio_id=1002 AND nivel='INSTITUCIONAL';
+        WHERE tenant_id=101 AND ejercicio_id=1002 AND nivel='INSTITUCIONAL';
         INSERT INTO pacc.techo (tenant_id,ejercicio_id,moneda,nivel,proyecto_id,monto,sujeto)
         SELECT tenant_id,ejercicio_id,'DOP','PROYECTO',proyecto_id,0,'presupuesto-a'
-        FROM pacc.proyecto WHERE ejercicio_id=1002
+        FROM pacc.proyecto WHERE tenant_id=101 AND ejercicio_id=1002
     $sql$);
     PERFORM dblink_exec('b',contexto);
     IF dblink_send_query('b',con_fuente) <> 1 THEN

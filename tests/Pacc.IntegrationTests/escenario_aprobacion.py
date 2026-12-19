@@ -52,9 +52,9 @@ class EscenarioAprobacion(EscenarioBorrador):
             "revisionEsperada": area["revision"], "responsableId": self.users.get(account)
         })
 
-    def enviar(self):
+    def enviar(self, linea=PAPER):
         created = self.request(A, 201, ROUTE, "POST", operation(self.draft))
         route = ROUTE + "/" + created["requerimientoId"]
-        self.request(A, 200, route + "/lineas", "PUT", save(1, PAPER))
+        self.request(A, 200, route + "/lineas", "PUT", save(1, linea))
         self.request(A, 200, route + "/acciones", "POST", send(2))
         return route

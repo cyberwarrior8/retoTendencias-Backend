@@ -12,9 +12,10 @@ internal static class TransicionEndpoints
         group.MapPost("/{id}/acciones", (string id, AccionRequerimiento datos, HttpContext http,
             DecidirRequerimiento servicio, CancellationToken ct) =>
             servicio.EjecutarAsync(http.Sesion(), id, datos, ct))
-            .WithName("DecidirRequerimiento").WithSummary("Enviar, aprobar en el área, observar, corregir o rechazar")
+            .WithName("DecidirRequerimiento").WithSummary("Enviar, aprobar en área o presupuesto, observar, corregir o rechazar")
             .WithDescription("EnviarRevision y Corregir son acciones del planificador. AprobarArea requiere el director " +
-                "asignado. Observar y Rechazar exigen motivo y el actor de la etapa. Corregir requiere una explicación " +
+                "asignado. AprobarPresupuesto requiere aprobaciones.aprobar_presupuesto de ámbito institucional y reserva " +
+                "en todos los techos aplicables. Observar y Rechazar exigen motivo y el actor de la etapa. Corregir requiere una explicación " +
                 "si los datos no cambiaron. Utilice la revisión vigente y un UUID por operación.")
             .Respuestas();
         group.MapGet("/correcciones", (long? periodoId, HttpContext http, ConsultarSeguimiento servicio, CancellationToken ct) =>

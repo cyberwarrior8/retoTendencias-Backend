@@ -107,6 +107,13 @@ BEGIN
         RAISE EXCEPTION 'Se alteró una revisión anterior';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
+    -- La función de reserva de 009 es privada a partir de 025.
+    PERFORM set_config('pacc.tenant_id','101',true);
+    BEGIN
+        PERFORM pacc.reservar_presupuesto(101,1001,'DOP',11,NULL,NULL,'PRUEBA',99,60,'op-invalida','a');
+        RAISE EXCEPTION 'Reserva sin revisión';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
 END $$;
 
 \connect pacc pacc_app
@@ -122,11 +129,6 @@ BEGIN
        (SELECT sum(importe_anual) FROM pacc.detalle_requerimiento)<>95.02 THEN
         RAISE EXCEPTION 'Error de conciliación trimestral';
     END IF;
-    BEGIN
-        PERFORM pacc.reservar_presupuesto(101,1001,'DOP',11,NULL,NULL,'PRUEBA',99,60,'op-invalida','a');
-        RAISE EXCEPTION 'Reserva sin revisión';
-    EXCEPTION WHEN foreign_key_violation THEN NULL;
-    END;
 END $$;
 SELECT codigo_insumo,importe_t1,importe_t2,importe_t3,importe_t4,importe_anual
 FROM pacc.detalle_requerimiento ORDER BY codigo_insumo;
