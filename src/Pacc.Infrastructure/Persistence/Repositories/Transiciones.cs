@@ -13,7 +13,13 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
     public Task<Transicion> EjecutarAsync(SesionAutorizada actor, string id, AccionRequerimiento accion, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
-            await using var cmd = new NpgsqlCommand("SELECT pacc.enviar_revision($1,$2,$3,$4,$5,$6,$7)", cn, tx);
+            var sql = accion.Accion switch
+            {
+                "EnviarRevision" => "SELECT pacc.enviar_revision($1,$2,$3,$4,$5,$6,$7)",
+                "AprobarArea" => "SELECT pacc.aprobar_area($1,$2,$3,$4,$5,$6,$7)",
+                _ => throw new FalloOperacion(422, "ACCION_INVALIDA")
+            };
+            await using var cmd = new NpgsqlCommand(sql, cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(actor.Sujeto);
             cmd.Parameters.AddWithValue(actor.DepartamentoId!.Value);
@@ -29,6 +35,8 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             {
                 throw ex.SqlState switch
                 {
+                    "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
+                        "La acción requiere un periodo abierto y dentro de sus fechas."),
                     "PT001" => new FalloOperacion(409, "TRANSICION_NO_DISPONIBLE", "accion",
                         "El estado vigente no permite esta acción."),
                     "PT002" => new FalloOperacion(422, "CABECERA_INCOMPLETA", ex.ColumnName,
@@ -61,12 +69,14 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
             WHERE t.tenant_id=$1 AND t.sujeto=$2 AND t.referencia=$3 AND t.requerimiento_id=$4
               AND ($5 IS NULL OR r.departamento_id=$5)
+              AND (NOT $6 OR pacc.dirige_area(r.tenant_id,r.departamento_id,v.area_id,$2))
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.TenantId);
         cmd.Parameters.AddWithValue(actor.Sujeto);
         cmd.Parameters.AddWithValue(referencia);
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(actor.Rol == "director");
         await using var row = await cmd.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct))
             throw new FalloOperacion(404);
@@ -74,7 +84,7 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             row.GetDecimal(5).ToString("F2", CultureInfo.InvariantCulture), row.GetString(6), row.GetFieldValue<DateTimeOffset>(7));
     }
 
-    public Task<EnRevision[]> EnRevisionAsync(SesionAutorizada actor, long? periodoId, CancellationToken ct) =>
+    public Task<EnRevision[]> BandejaAsync(SesionAutorizada actor, string estado, long? periodoId, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand("""
@@ -82,13 +92,17 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                     r.moneda,t.monto,r.numero_lineas,r.instante
                 FROM pacc.requerimiento_actual r
                 JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
-                WHERE r.tenant_id=$1 AND r.estado='en_revision'
+                WHERE r.tenant_id=$1 AND r.estado=$4
                   AND ($2 IS NULL OR r.departamento_id=$2) AND ($3 IS NULL OR r.periodo_id=$3)
+                  AND (NOT $5 OR pacc.dirige_area(r.tenant_id,r.departamento_id,r.area_id,$6))
                 ORDER BY r.instante DESC,r.requerimiento_id
                 """, cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
             cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)periodoId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(estado);
+            cmd.Parameters.AddWithValue(actor.Rol == "director");
+            cmd.Parameters.AddWithValue(actor.Sujeto);
             await using var row = await cmd.ExecuteReaderAsync(token);
             var items = new List<EnRevision>();
             while (await row.ReadAsync(token))

@@ -16,11 +16,17 @@ public sealed class DecidirRequerimiento(ITransiciones repo)
     public Task<Transicion> EjecutarAsync(SesionAutorizada actor, string id, AccionRequerimiento datos, CancellationToken ct)
     {
         Consultar(actor, id);
-        if (datos.Accion != "EnviarRevision")
-            throw new FalloOperacion(422, "ACCION_INVALIDA", "accion", "Seleccione una acción disponible.");
-        actor.Exigir("requerimientos.enviar", actor.TenantId, actor.DepartamentoId);
-        if (actor.Rol != "planificador" || actor.DepartamentoId is not > 0)
+        var (rol, permiso) = datos.Accion switch
+        {
+            "EnviarRevision" => ("planificador", "requerimientos.enviar"),
+            "AprobarArea" => ("director", "aprobaciones.aprobar_area"),
+            _ => throw new FalloOperacion(422, "ACCION_INVALIDA", "accion", "Seleccione una acción disponible.")
+        };
+        if (actor.Rol != rol || actor.DepartamentoId is not > 0)
             throw new FalloOperacion(403);
+        actor.Exigir(permiso, actor.TenantId, actor.DepartamentoId);
+        if (rol == "director")
+            actor.Exigir("aprobaciones.consultar", actor.TenantId, actor.DepartamentoId);
         if (datos.RevisionEsperada <= 0)
             throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Indique la revisión actual.");
         if (datos.ReferenciaOperacion == Guid.Empty)
@@ -37,7 +43,7 @@ public sealed class DecidirRequerimiento(ITransiciones repo)
         return repo.ConfirmacionAsync(actor, id, referencia, ct);
     }
 
-    public Task<EnRevision[]> EnRevisionAsync(SesionAutorizada actor, long? periodoId, CancellationToken ct)
+    public Task<EnRevision[]> BandejaAsync(SesionAutorizada actor, string estado, long? periodoId, CancellationToken ct)
     {
         actor.Exigir("requerimientos.consultar", actor.TenantId, actor.DepartamentoId);
         if (actor.Rol != "planificador")
@@ -46,6 +52,6 @@ public sealed class DecidirRequerimiento(ITransiciones repo)
             throw new FalloOperacion(403);
         if (periodoId <= 0)
             throw new FalloOperacion(422, campo: "periodoId", detalle: "Seleccione un periodo válido.");
-        return repo.EnRevisionAsync(actor, periodoId, ct);
+        return repo.BandejaAsync(actor, estado, periodoId, ct);
     }
 }
