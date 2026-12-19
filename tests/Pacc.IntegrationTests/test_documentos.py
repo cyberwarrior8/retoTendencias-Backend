@@ -53,7 +53,7 @@ class Documentos(EscenarioDocumentos):
         self.download(doc, 1, 403, ADMIN)
         self.assertEqual(self.register(doc, intencion(content), 409)["code"], "REVISION_OBSOLETA")
         other = b"%PDF-1.7\n% demostracion\n%%EOF\n"
-        next_data = intencion(other, 1, "Acta 2.pdf", vigenteDesde="2099-01-01")
+        next_data = intencion(other, 1, "Acta 2.pdf", vigenteDesde="9999-06-01", vigenteHasta="9999-07-01")
         self.register(doc, next_data)
         self.recuperar(db, doc, next_data, other, content)
         self.historial(db, doc, first, next_data, content, other)
@@ -130,9 +130,25 @@ class Documentos(EscenarioDocumentos):
         self.assertEqual(self.download(doc, 2, actor=SEGUNDO), content)
 
     def incidencias(self, db, doc, first, second, current):
-        plain = intencion(b"Vigente")
+        plain = intencion(b"Vigente", vigenteDesde="0001-01-01", vigenteHasta="9999-12-31")
         self.register(str(uuid4()), plain)
-        self.assertEqual(self.upload(plain, b"Vigente")["vigencia"], "vigente")
+        row = self.upload(plain, b"Vigente")
+        self.assertEqual((row["vigencia"], row["vigenteDesde"], row["vigenteHasta"]),
+                         ("vigente", "0001-01-01", "9999-12-31"))
+        self.assertEqual(db.sql(f"""SELECT desde,hasta,isfinite(desde),isfinite(hasta)
+            FROM pacc.carga_documento WHERE operacion='{plain["referenciaOperacion"]}'"""),
+            "0001-01-01|9999-12-31|t|t")
+        with self.pasarela_404(db) as gateway:
+            for code in ("NoSuchBucket", None, "NoSuchKey", "NoSuchVersion"):
+                with self.subTest(error_s3=code):
+                    gateway.error_code = code
+                    missing = code in ("NoSuchKey", "NoSuchVersion")
+                    row = self.receipt(second)
+                    self.assertEqual(row["estadoObjeto"], "ausente" if missing else "no_disponible")
+                    self.assertFalse(row["descargable"])
+                    self.assertEqual(self.download(doc, 2, 409 if missing else 503)["code"],
+                                     "OBJETO_AUSENTE" if missing else "OBJETO_NO_DISPONIBLE")
+        self.assertEqual(self.download(doc, 2), current)
         self.almacen.remove_version(db, first["referenciaOperacion"])
         missing = self.receipt(first)
         self.assertEqual((missing["estadoObjeto"], missing["descargable"]), ("ausente", False))

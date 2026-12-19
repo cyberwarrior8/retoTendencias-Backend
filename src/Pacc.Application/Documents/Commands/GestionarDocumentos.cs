@@ -35,8 +35,7 @@ public sealed class GestionarDocumentos(IDocumentos registros, IAlmacenes almace
             throw new FalloOperacion(422, "LONGITUD_INVALIDA", "longitud", "De 1 a 5 000 000 bytes.");
         if (datos.Sha256 is null || !Regex.IsMatch(datos.Sha256, @"\A[A-Fa-f0-9]{64}\z"))
             throw new FalloOperacion(422, "HUELLA_INVALIDA", "sha256");
-        if (datos.VigenteDesde > datos.VigenteHasta || datos.VigenteDesde is { Year: 1 or 9999 }
-            || datos.VigenteHasta is { Year: 1 or 9999 })
+        if (datos.VigenteDesde > datos.VigenteHasta)
             throw new FalloOperacion(422, "VIGENCIA_INVALIDA", "vigenteHasta");
         await registros.Abrir(actor, expediente, documento, datos with { Sha256 = datos.Sha256.ToUpperInvariant() }, ct);
         return await ReciboAsync(actor, expediente, datos.ReferenciaOperacion, ct);

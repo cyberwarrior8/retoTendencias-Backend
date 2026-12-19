@@ -83,7 +83,9 @@ public sealed class AlmacenS3(long tenant, IAmazonS3 cliente, string bucket) : I
         {
             return await LeerVersion(version, ct);
         }
-        catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        // El bucket y la ruta del servicio también pueden responder 404 sin identificar la versión.
+        catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound
+            && ex.ErrorCode is "NoSuchKey" or "NoSuchVersion")
         {
             throw new ObjetoAusente();
         }
