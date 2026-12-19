@@ -124,6 +124,12 @@ class Contract(unittest.TestCase):
         self.assertTrue({"code", "services", "correlationId"} <= set(schema["required"]))
         self.assertEqual(schema["properties"]["services"]["items"]["type"], "string")
 
+    def test_valores_auditoria(self):
+        snapshot = self.document["components"]["schemas"]["Instantanea"]
+        values = snapshot["properties"]["valores"]
+        self.assertEqual(values["type"], "object")
+        self.assertCountEqual(values["additionalProperties"]["type"], ["string", "null"])
+
     def test_success(self):
         data = self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=3",
                                    token("planificador-a"), 200)

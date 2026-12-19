@@ -48,6 +48,10 @@ internal static class ContractExample
                     "Las decisiones usan revisionEsperada y un UUID por operación. Consultar la confirmación antes de reintentar.";
                 doc.Servers = [];
                 doc.Components ??= new();
+                // El generador pierde la nulabilidad de los valores de Dictionary<string, string?>.
+                if (doc.Components.Schemas?.TryGetValue("Instantanea", out var audit) == true &&
+                    audit.Properties?["valores"] is OpenApiSchema values)
+                    values.AdditionalProperties = new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null };
                 doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
                 doc.Components.SecuritySchemes[Scheme] = new OpenApiSecurityScheme
                 {
