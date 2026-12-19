@@ -1,0 +1,153 @@
+"""BE-09-01 · ESC-043. Control manual por periodo, departamento, trimestre y corte."""
+from datetime import datetime, timedelta, timezone
+import unittest
+
+from escenario_aprobacion import A, ADMIN, USERS
+from escenario_compras import COMPRAS
+from escenario_reportes import AUDITOR, AUTORIDAD, AUTORIDAD_B, CONSULTOR, OPCIONES, EscenarioReportes
+from test_envio import balances
+
+
+def cifras(plan, ejecutado, desviacion, porcentaje, variacion, pendiente, cumplimiento, dias):
+    return {"estado": "con_datos" if plan is not None else "sin_datos", "planificado": plan,
+            "ejecutado": ejecutado, "desviacion": desviacion, "porcentajeEjecucion": porcentaje,
+            "variacion": variacion, "pendientePago": pendiente, "cumplimiento": cumplimiento,
+            "tiempoMedioDias": dias}
+
+
+VACIO = cifras(None, None, None, None, None, None, None, None)
+# La única orden completa es OC-1. Las primeras recepciones tardan 2, 5 y 7 días.
+TOTAL = cifras("50.06", "6.00", "-44.06", "11.99", "-88.01", "5.00", "25.00", "4.67")
+D11 = cifras("30.03", "5.00", "-25.03", "16.65", "-83.35", "2.00", "50.00", "3.50")
+D12 = cifras("20.03", "1.00", "-19.03", "4.99", "-95.01", "3.00", "0.00", "7.00")
+TRIMESTRES = {
+    1: cifras("20.02", "4.00", "-16.02", "19.98", "-80.02", "4.50", "33.33", "4.67"),
+    2: cifras("30.04", "0.50", "-29.54", "1.66", "-98.34", "0.50", "0.00", None),
+    3: cifras("0.00", "1.50", "1.50", None, None, "0.00", None, None),
+    4: VACIO,
+}
+
+
+class Indicadores(EscenarioReportes):
+    def test_indicadores(self):
+        self.ejecutar("037_reportes", self.verificar)
+
+    def verificar(self, db):
+        self.muestra(db)
+        saldo = balances(db)
+        self.assertEqual(db.sql("""SELECT tipo,sum(importe) FROM pacc.registro_ejecucion
+            WHERE tenant_id=101 AND tipo IN ('factura','pago') GROUP BY tipo ORDER BY tipo"""),
+            "factura|11.00\npago|6.00")
+        opciones = self.request(AUTORIDAD, 200, OPCIONES)
+        self.assertEqual(self.request(AUDITOR, 200, OPCIONES), opciones)
+        self.assertCountEqual([d["departamentoId"] for d in opciones["departamentos"]], [11, 12, self.sin_datos])
+        periodos = {p["periodoId"]: p for p in opciones["periodos"]}
+        self.assertEqual(set(periodos), {self.periodo_a, self.periodo_usd})
+        anio = self.draft["anio"]
+        self.assertEqual(periodos[self.periodo_a], {
+            "periodoId": self.periodo_a, "ejercicioId": self.draft["ejercicioId"], "anio": anio,
+            "moneda": "DOP", "desde": f"{anio}-01-01", "hasta": f"{anio}-12-31"})
+        self.assertEqual(periodos[self.periodo_usd]["moneda"], "USD")
+        actual = self.panel(moneda="DOP")
+        self.assertEqual(actual["periodo"], periodos[self.periodo_a])
+        self.assertEqual(actual["versionId"], self.publicacion["versionId"])
+        self.assertIsNone(actual["departamentoId"])
+        self.assertIsNone(actual["trimestre"])
+        self.assertEqual(actual["total"], TOTAL)
+        self.assertEqual(actual["trimestres"], [{"trimestre": n, "total": t} for n, t in TRIMESTRES.items()])
+        departamentos = {11: D11, 12: D12, self.sin_datos: VACIO}
+        self.assertCountEqual(actual["departamentos"],
+                              [d | {"total": departamentos[d["departamentoId"]]} for d in opciones["departamentos"]])
+        self.desgloses(departamentos)
+        self.aislamiento(periodos)
+        self.cortes(actual)
+        self.assertEqual(balances(db), saldo)
+
+        # El plan publicado cambia. Los procesos del corte anterior conservan sus pagos originales.
+        nueva = self.nueva_publicacion()
+        vigente = self.panel()
+        self.assertNotEqual(nueva["versionId"], actual["versionId"])
+        self.assertEqual(vigente["versionId"], nueva["versionId"])
+        self.assertEqual(vigente["total"], cifras("70.09", "6.00", "-64.09", "8.56", "-91.44", "5.00", "25.00", "4.67"))
+        self.assertEqual(self.panel(corte=actual["corte"]), actual)
+
+    def desgloses(self, departamentos):
+        for dept, total in departamentos.items():
+            with self.subTest(departamento=dept):
+                result = self.panel(departamentoId=dept)
+                self.assertEqual(result["departamentoId"], dept)
+                [row] = result["departamentos"]
+                self.assertEqual((row["departamentoId"], row["total"], result["total"]), (dept, total, total))
+                self.assertEqual(len(result["trimestres"]), 4)
+        for quarter, total in TRIMESTRES.items():
+            with self.subTest(trimestre=quarter):
+                result = self.panel(trimestre=quarter)
+                self.assertEqual((result["trimestre"], result["total"]), (quarter, total))
+                self.assertEqual(result["trimestres"], [{"trimestre": quarter, "total": total}])
+                self.assertCountEqual([d["departamentoId"] for d in result["departamentos"]], departamentos)
+        # La factura de abril solo tiene saldo de 0.50 tras el pago de julio.
+        combined = self.panel(AUDITOR, departamentoId=11, trimestre=2, moneda="DOP")
+        expected = cifras("15.02", "0.50", "-14.52", "3.33", "-96.67", "0.50", None, None)
+        self.assertEqual(combined["total"], expected)
+        self.assertEqual(combined["trimestres"], [{"trimestre": 2, "total": expected}])
+        [item] = combined["departamentos"]
+        self.assertEqual((item["departamentoId"], item["total"]), (11, expected))
+        self.assertEqual(self.panel(departamentoId=12, trimestre=3)["total"], VACIO)
+
+    def aislamiento(self, periodos):
+        for actor in (A, COMPRAS):
+            self.request(actor, 403, OPCIONES)
+            self.panel(actor, 403)
+        [visible] = self.request(CONSULTOR, 200, OPCIONES)["departamentos"]
+        self.assertEqual(visible["departamentoId"], 11)
+        scoped = self.panel(CONSULTOR)
+        self.assertEqual(scoped["departamentoId"], 11)
+        self.assertEqual(scoped["total"], D11)
+        self.assertEqual(scoped["departamentos"], [visible | {"total": D11}])
+        self.assertEqual(scoped["trimestres"][0]["total"],
+                         cifras("15.01", "3.00", "-12.01", "19.99", "-80.01", "1.50", "50.00", "3.50"))
+        self.panel(CONSULTOR, 404, departamentoId=12)
+        self.panel(AUTORIDAD_B, 404, periodoId=self.periodo_a)
+        self.panel(status=404, periodoId=self.periodo_b)
+        self.panel(status=404, departamentoId=22)
+        other = self.panel(AUTORIDAD_B, periodoId=self.periodo_b)
+        self.assertEqual(other["total"], cifras("2.50", "2.50", "0.00", "100.00", "0.00", "0.00", "100.00", "0.00"))
+        self.assertEqual([d["departamentoId"] for d in other["departamentos"]], [22])
+        empty = self.panel(periodoId=self.periodo_usd, moneda="USD")
+        self.assertEqual(empty["periodo"], periodos[self.periodo_usd])
+        self.assertIsNone(empty["versionId"])
+        self.assertEqual(empty["total"], VACIO)
+        self.assertEqual([t["total"] for t in empty["trimestres"]], [VACIO] * 4)
+        self.assertEqual([d["total"] for d in empty["departamentos"]], [VACIO] * 3)
+        self.panel(status=422, periodoId=self.periodo_usd, moneda="DOP")
+        for invalid in ({"moneda": "USD"}, {"trimestre": 0}, {"trimestre": 5}, {"corte": "2026-01-01T12:00:00"}):
+            self.panel(status=422, **invalid)
+
+        # La misma sesión de auditor deja de tener acceso al retirar solo reportes.consultar.
+        user = f"{USERS}/{self.users[AUDITOR]}"
+        revision = self.request(ADMIN, 200, user)["revision"]
+        self.request(ADMIN, 200, user + "/permisos", "PUT", {
+            "rol": "auditor", "permisos": ["auditoria.consultar"], "revisionEsperada": revision})
+        self.request(AUDITOR, 403, OPCIONES)
+        self.panel(AUDITOR, 403)
+
+    def cortes(self, actual):
+        # El instante de consolidación es anterior a la publicación.
+        before = self.panel(corte=self.publicacion["corte"])
+        self.assertIsNone(before["versionId"])
+        self.assertEqual(before["total"], VACIO)
+        published = self.panel(corte=self.publicacion["instante"])
+        self.assertEqual(published["versionId"], self.publicacion["versionId"])
+        self.assertEqual(published["total"], cifras("50.06", "0.00", "-50.06", "0.00", "-100.00", "0.00", None, None))
+        self.assertEqual(self.panel(corte=self.antes_de_pagar)["total"],
+                         cifras("50.06", "0.00", "-50.06", "0.00", "-100.00", "11.00", "25.00", "4.67"))
+        first = datetime.fromisoformat(self.primer_pago["creado"].replace("Z", "+00:00"))
+        local = first.astimezone(timezone(timedelta(hours=-4)))
+        paid = self.panel(corte=local.isoformat())
+        self.assertEqual((paid["total"]["ejecutado"], paid["total"]["pendientePago"]), ("1.00", "10.00"))
+        self.assertEqual(datetime.fromisoformat(paid["corte"].replace("Z", "+00:00")), first)
+        self.assertEqual(self.panel(corte=actual["corte"]), actual)
+
+
+if __name__ == "__main__":
+    unittest.main()
