@@ -31,7 +31,7 @@ public sealed class ConsolidarPlan(IConsolidaciones repo)
         if (datos.ReferenciaOperacion == Guid.Empty)
             throw new FalloOperacion(422, campo: "referenciaOperacion", detalle: "Indique un UUID nuevo para el corte.");
         var motivo = datos.Motivo?.Trim();
-        if (motivo is { Length: > 1000 } || motivo?.Contains('\0') == true)
+        if (motivo?.EnumerateRunes().Count() > 1000 || motivo?.Contains('\0') == true)
             throw new FalloOperacion(422, campo: "motivo", detalle: "Use texto de hasta 1000 caracteres.");
 
         var intento = await repo.GenerarAsync(actor.TenantId, actor.Sujeto, periodo,

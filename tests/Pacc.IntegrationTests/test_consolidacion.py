@@ -16,7 +16,7 @@ class Consolidacion(EscenarioConsolidacion):
         self.ejecutar("027_consolidacion", self.check_flow)
 
     def check_flow(self, db):
-        data = self.nueva(motivo="Corte de ensayo")
+        data = self.nueva(motivo="📦" * 501)
         preview = self.lotes + "/elegibilidad"
         self.assertEqual(self.request(ADMIN, 200, preview)["requerimientos"], [])
         for account in (A, B, DIRECTOR, PRESUPUESTO):
@@ -24,6 +24,8 @@ class Consolidacion(EscenarioConsolidacion):
             self.request(account, 403, self.lotes, "POST", data)
         self.request(ADMIN, 400, self.lotes, "POST", data | {"tenantId": 101})
         self.consolidar(data | {"referenciaOperacion": "00000000-0000-0000-0000-000000000000"}, 422)
+        for invalid in ("📦" * 1001, "Corte\0inválido"):
+            self.assertIn("motivo", self.consolidar(data | {"motivo": invalid}, 422)["errors"])
         [other] = self.request(B, 200, OPTIONS)["periodos"]
         foreign = f"/api/v1/periodos/{other['periodoId']}"
         self.request(ADMIN, 404, foreign + "/consolidaciones/elegibilidad")
@@ -109,7 +111,7 @@ class Consolidacion(EscenarioConsolidacion):
             "0|0|0")
         db.sql("TRUNCATE pacc.repeticion")
         after = balances(db)
-        another = self.nueva()
+        another = self.nueva(motivo="  " + "📦" * 1000 + "  ")
         with ThreadPoolExecutor(2) as pool:
             newer, repeated = pool.map(self.consolidar, [another, another])
         self.assertEqual(newer, repeated)
@@ -121,11 +123,14 @@ class Consolidacion(EscenarioConsolidacion):
         self.conciliar(recent, {first, second, late}, 10)
         self.assertEqual(self.request(ADMIN, 200, url), plan)
         self.assertEqual(self.consolidar(data), result)
+        self.assertEqual(db.sql("""SELECT string_agg(length(motivo)::text,',' ORDER BY version_id)
+            FROM pacc.version_plan WHERE tenant_id=101"""), "501,1000")
         self.assertEqual(db.sql("""SELECT (SELECT count(*) FROM pacc.version_plan),
             (SELECT count(*) FROM pacc.grupo_plan),(SELECT count(*) FROM pacc.origen_plan),
             (SELECT count(*) FROM pacc.evento_auditoria a JOIN pacc.version_plan v
              ON a.tenant_id=v.tenant_id AND a.clave=v.version_id::text AND a.sujeto=v.sujeto
              WHERE a.entidad='version_plan' AND a.accion='Consolidar' AND a.revision=1
+             AND a.posterior->>'motivo'=v.motivo
              AND a.posterior->>'referenciaOperacion'=v.operacion::text
              AND (a.posterior->>'total')::numeric=v.total)"""), "2|14|18|2")
         self.assertEqual(balances(db), after)
