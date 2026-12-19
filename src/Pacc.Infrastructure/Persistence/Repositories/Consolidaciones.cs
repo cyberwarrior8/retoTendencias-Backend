@@ -127,10 +127,19 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
         long periodo, long id, CancellationToken token)
     {
         await using var cmd = new NpgsqlCommand("""
+            WITH RECURSIVE cadena AS (
+                SELECT tenant_id,version_id,recuperada_de FROM pacc.version_plan
+                WHERE periodo_id=$1 AND version_id=$2
+                UNION ALL
+                SELECT v.tenant_id,v.version_id,v.recuperada_de
+                FROM cadena c JOIN pacc.version_plan v ON v.tenant_id=c.tenant_id AND v.version_id=c.recuperada_de
+            )
             SELECT v.tenant_id,v.ejercicio_id,v.operacion,v.corte,v.creada,v.criterios,v.recuperada_de,
-                e.moneda,v.total::text,v.exclusiones,coalesce(i.duplicados,'[]'::jsonb)
+                e.moneda,v.total::text,v.exclusiones,coalesce((
+                    SELECT i.duplicados FROM cadena c JOIN pacc.consolidacion i USING (tenant_id,version_id)
+                    WHERE c.recuperada_de IS NULL
+                ),'[]'::jsonb)
             FROM pacc.version_plan v JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
-            LEFT JOIN pacc.consolidacion i USING (tenant_id,version_id)
             WHERE v.periodo_id=$1 AND v.version_id=$2
             """, c, tx);
         cmd.Parameters.AddWithValue(periodo);
