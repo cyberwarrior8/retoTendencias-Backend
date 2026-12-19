@@ -6,9 +6,10 @@ namespace Pacc.Infrastructure.Identity;
 // Adaptador local. El archivo autorizado se vuelve a leer en cada solicitud para aplicar revocaciones.
 public sealed class MembresiasJson(string? ruta)
 {
-    private sealed record Directorio(string Emisor, SesionAutorizada[] Miembros);
+    private sealed record Directorio(string Emisor, SesionAutorizada[] Miembros, string[]? CuentasDeArranque);
 
-    public async Task<SesionAutorizada?> ConsultarAsync(string emisor, string sujeto, CancellationToken cancellation)
+    internal async Task<(SesionAutorizada Sesion, bool Arranque)?> ConsultarAsync(
+        string emisor, string sujeto, CancellationToken cancellation)
     {
         if (string.IsNullOrWhiteSpace(ruta))
             return null;
@@ -26,7 +27,7 @@ public sealed class MembresiasJson(string? ruta)
                 member.Permisos is null || member.Permisos.Any(string.IsNullOrWhiteSpace) ||
                 member.TenantId <= 0 && !member.EsPlataforma())
                 return null;
-            return member;
+            return (member, directory.CuentasDeArranque?.Contains(sujeto, StringComparer.Ordinal) == true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
