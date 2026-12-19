@@ -16,6 +16,7 @@ public sealed class ConflictoImportacion() : Exception("CONFLICTO_IDEMPOTENCIA")
 
 public interface IImportadorCatalogo
 {
+    Task<LoteConfirmado> GuardarAsync(long tenant, string sujeto, DatosInsumo datos, CancellationToken ct);
     Task<LoteConfirmado> Aplicar(long tenant, string sujeto, string referencia, string archivo,
         byte[] datos, CancellationToken ct);
 }

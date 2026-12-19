@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using Microsoft.VisualBasic.FileIO;
+using Pacc.Application.Catalog.Commands;
 using Pacc.Application.Catalog.Contracts;
 
 namespace Pacc.Infrastructure.Catalog;
@@ -11,10 +12,15 @@ namespace Pacc.Infrastructure.Catalog;
 public static class Plantilla
 {
     public const string Version = "PACC-CAT-V1";
-    public const int MaxBytes = 5_000_000;
+    public const int MaxBytes = AdministrarCatalogo.MaxBytes;
     private static readonly string[] Campos = ["version_plantilla", "codigo_insumo", "nombre_insumo",
         "descripcion_tecnica", "codigo_unspsc", "codigo_auxiliar", "codigo_unidad",
         "precio_referencia", "estado", "vigente_desde"];
+
+    internal static List<FilaInsumo> Leer(DatosInsumo datos) =>
+        Validar([(1, Campos), (2, [Version, datos.Codigo ?? "", datos.Nombre ?? "", datos.DescripcionTecnica ?? "",
+            datos.CodigoUnspsc ?? "", datos.CodigoAuxiliar ?? "", datos.CodigoUnidad ?? "",
+            datos.PrecioReferencia ?? "", datos.Estado ?? "", datos.VigenteDesde ?? ""])]);
 
     public static List<FilaInsumo> Leer(string archivo, byte[] datos)
     {
@@ -36,8 +42,8 @@ public static class Plantilla
         }
     }
 
-    private static CargaInvalida Error(string codigo, int fila = 1, string campo = "archivo") =>
-        new(new ErrorCatalogo(fila, campo, codigo));
+    private static CargaInvalida Error(string codigo, int fila = 1, string campo = "archivo", string valor = "") =>
+        new(new ErrorCatalogo(fila, campo, codigo, valor));
 
     private static IEnumerable<(int, string[])> Csv(byte[] datos)
     {
@@ -83,9 +89,9 @@ public static class Plantilla
                 }
                 var cell = row.Cell(i + (corta ? 0 : 1));
                 if (cell.HasFormula)
-                    throw Error("FORMULA_NO_PERMITIDA", fila, Campos[i]);
+                    throw Error("FORMULA_NO_PERMITIDA", fila, Campos[i], "=" + cell.FormulaA1);
                 if (fila > 1 && i is 1 or 4 or 5 or 6 && cell.DataType != XLDataType.Text)
-                    throw Error("CODIGO_REQUIERE_TEXTO", fila, Campos[i]);
+                    throw Error("CODIGO_REQUIERE_TEXTO", fila, Campos[i], cell.Value.ToString(CultureInfo.InvariantCulture));
                 valores[i] = cell.Value.ToString(CultureInfo.InvariantCulture);
             }
             if (control != null && fila > 1 && valores[0] != declarada)
@@ -120,8 +126,8 @@ public static class Plantilla
 
             ValidarCampo(1, Regex.IsMatch(f[1], @"\A[A-Z0-9_-]{2,32}\z"));
             ValidarCampo(1, vistos.Add(f[1]), "CODIGO_INSUMO_DUPLICADO");
-            ValidarCampo(2, f[2].Trim().Length >= 3 && f[2].Length <= 200);
-            ValidarCampo(3, f[3].Length <= 500);
+            ValidarCampo(2, f[2].Trim().Length >= 3 && f[2].Length <= 200 && !f[2].Contains('\0'));
+            ValidarCampo(3, f[3].Length <= 500 && !f[3].Contains('\0'));
             foreach (int i in new[] { 2, 3 })
                 ValidarCampo(i, !Regex.IsMatch(f[i], @"^\s*[=+@-]"), "FORMULA_NO_PERMITIDA");
             ValidarCampo(4, Regex.IsMatch(f[4], @"\A[0-9]{8}\z"));

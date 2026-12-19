@@ -1,8 +1,12 @@
 using Npgsql;
+using Pacc.Application.Catalog.Commands;
+using Pacc.Application.Catalog.Contracts;
+using Pacc.Application.Catalog.Ports;
 using Pacc.Application.Identity.Commands;
 using Pacc.Application.Identity.Ports;
 using Pacc.Application.Planning.Commands;
 using Pacc.Application.Planning.Ports;
+using Pacc.Infrastructure.Catalog;
 using Pacc.Infrastructure.Persistence;
 using Pacc.Infrastructure.Persistence.Repositories;
 
@@ -35,5 +39,8 @@ internal static class Persistencia
         builder.Services.AddScoped<AdministrarOrganizacion>();
         builder.Services.AddScoped<IPeriodos, Periodos>();
         builder.Services.AddScoped<AdministrarPeriodos>();
+        builder.Services.AddScoped<ICatalogo, Catalogo>();
+        builder.Services.AddScoped<IImportadorCatalogo, ImportadorCatalogo>();
+        builder.Services.AddScoped<AdministrarCatalogo>();
     }
 }
