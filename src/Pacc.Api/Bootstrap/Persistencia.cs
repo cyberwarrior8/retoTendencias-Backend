@@ -1,6 +1,8 @@
 using Pacc.Application.Approval.Commands;
 using Pacc.Application.Approval.Ports;
 using Npgsql;
+using Pacc.Application.Audit.Ports;
+using Pacc.Application.Audit.Queries;
 using Pacc.Application.Budget.Commands;
 using Pacc.Application.Budget.Ports;
 using Pacc.Application.Catalog.Commands;
@@ -60,5 +62,7 @@ internal static class Persistencia
         builder.Services.AddScoped<ICatalogo, Catalogo>();
         builder.Services.AddScoped<IImportadorCatalogo, ImportadorCatalogo>();
         builder.Services.AddScoped<AdministrarCatalogo>();
+        builder.Services.AddScoped<IBitacora, Bitacora>();
+        builder.Services.AddScoped<ConsultarAuditoria>();
     }
 }
