@@ -38,9 +38,9 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                     "PT004" => new FalloOperacion(409, "INSUMO_ACTUALIZADO", "lineas",
                         "Revise los insumos que ya no están vigentes."),
                     "P9001" => new FalloOperacion(409, "PRESUPUESTO_INSUFICIENTE", "montoAnual",
-                        "El saldo de al menos un techo es insuficiente."),
+                        $"El saldo del techo {ex.ColumnName} es insuficiente."),
                     "P9002" => new FalloOperacion(409, "TECHO_NO_CONFIGURADO", "montoAnual",
-                        "Falta configurar un techo obligatorio."),
+                        $"Falta configurar el techo {ex.ColumnName}."),
                     _ => Cabeceras.Fallo(ex)
                 };
             }

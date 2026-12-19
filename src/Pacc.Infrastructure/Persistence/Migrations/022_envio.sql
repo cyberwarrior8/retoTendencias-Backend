@@ -51,16 +51,16 @@ BEGIN
         RAISE EXCEPTION 'Ámbito no disponible' USING ERRCODE='PH002',COLUMN='ejercicioId';
     END IF;
     IF nivel_faltante IS NOT NULL THEN
-        RAISE EXCEPTION 'TECHO_NO_CONFIGURADO' USING ERRCODE='P9002';
+        RAISE EXCEPTION 'TECHO_NO_CONFIGURADO' USING ERRCODE='P9002',COLUMN=nivel_faltante;
     END IF;
     FOR limite IN
-        SELECT disponible FROM pacc.techo
+        SELECT disponible,nivel FROM pacc.techo
         WHERE tenant_id=r.tenant_id AND ejercicio_id=r.ejercicio_id AND moneda=divisa AND techo_id=ANY(ids)
         ORDER BY CASE nivel WHEN 'INSTITUCIONAL' THEN 1 WHEN 'DEPARTAMENTAL' THEN 2 ELSE 3 END,
             fuente_id NULLS FIRST,techo_id FOR SHARE
     LOOP
         IF limite.disponible<total THEN
-            RAISE EXCEPTION 'PRESUPUESTO_INSUFICIENTE' USING ERRCODE='P9001';
+            RAISE EXCEPTION 'PRESUPUESTO_INSUFICIENTE' USING ERRCODE='P9001',COLUMN=limite.nivel;
         END IF;
     END LOOP;
     IF ids IS DISTINCT FROM (SELECT array_agg(a.techo_id ORDER BY a.techo_id)
@@ -151,16 +151,33 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Detalle incompleto' USING ERRCODE='PT003',COLUMN='lineas';
     END IF;
+    -- Tomar la fecha y verificar los maestros después de obtener los saldos bloqueados.
+    -- Un cambio de techo puede haberse confirmado junto con la inactivación de una unidad.
+    PERFORM pacc.comprobar_saldo(r,v,total);
     hoy := (clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date;
     IF EXISTS (
-        SELECT FROM pacc.linea_requerimiento l LEFT JOIN pacc.catalogo_en(hoy) i
-            ON i.tenant_id=l.tenant_id AND i.codigo_insumo=l.codigo_insumo AND i.revision=l.revision_insumo
-        WHERE l.tenant_id=institucion AND l.ejercicio_id=r.ejercicio_id AND l.requerimiento_id=objetivo
-            AND l.revision=esperada AND i.revision IS NULL
+        WITH solicitadas AS (
+            SELECT DISTINCT codigo_insumo,revision_insumo FROM pacc.linea_requerimiento
+            WHERE tenant_id=institucion AND ejercicio_id=r.ejercicio_id
+              AND requerimiento_id=objetivo AND revision=esperada
+        ), vigentes AS (
+            SELECT i.codigo_insumo,i.revision FROM solicitadas s
+            CROSS JOIN LATERAL (
+                SELECT * FROM pacc.insumo c
+                WHERE c.tenant_id=institucion AND c.codigo_insumo=s.codigo_insumo AND c.vigente_desde<=hoy
+                ORDER BY c.vigente_desde DESC,c.revision DESC LIMIT 1
+            ) i
+            JOIN pacc.unspsc u USING (tenant_id,codigo_unspsc)
+            JOIN pacc.auxiliares_presupuestarios a USING (tenant_id,codigo_auxiliar)
+            JOIN pacc.unidades_medida m USING (tenant_id,codigo_unidad)
+            WHERE i.estado='ACTIVO' AND u.activo AND a.activo AND m.activo
+            FOR SHARE OF u,a,m
+        )
+        SELECT FROM solicitadas s WHERE NOT EXISTS (SELECT FROM vigentes i
+            WHERE i.codigo_insumo=s.codigo_insumo AND i.revision=s.revision_insumo)
     ) THEN
         RAISE EXCEPTION 'Catálogo modificado' USING ERRCODE='PT004',COLUMN='lineas';
     END IF;
-    PERFORM pacc.comprobar_saldo(r,v,total);
     PERFORM pacc.exigir_periodo_abierto(institucion,r.ejercicio_id,r.periodo_id);
     PERFORM pacc.registrar_transicion(r,v,operador,operacion,'EnviarRevision','en_revision',comentario,total);
 END $$;
