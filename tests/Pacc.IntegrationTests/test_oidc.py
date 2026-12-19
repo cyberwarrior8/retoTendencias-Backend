@@ -29,11 +29,13 @@ CLIENT = "pacc-spa"
 
 
 @contextmanager
-def keycloak(folder, passwords):
+def keycloak(folder, passwords, configure=None):
     # Usar la misma imagen fijada en Compose y un realm sin datos persistentes.
     image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
                                     cwd=ROOT, text=True).strip()
     realm = dev.build_realm(passwords)
+    if configure is not None:
+        configure(realm)
     realm["accessTokenLifespan"] = 12
     config = folder / "pacc-realm.json"
     config.write_text(json.dumps(realm))
@@ -59,7 +61,7 @@ def keycloak(folder, passwords):
         subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
 
 
-def sign_in(browser, issuer, username, password):
+def sign_in(browser, issuer, username, password, second_factor=None):
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     endpoint = issuer + "/protocol/openid-connect/"
@@ -75,6 +77,15 @@ def sign_in(browser, issuer, username, password):
         page.locator("#username").fill(username)
         page.locator("#password").fill(password)
         page.locator("#kc-login").click()
+        if second_factor:
+            page.locator("#otp").wait_for(timeout=10000)
+            code = second_factor()
+            if code is None:
+                if page.url.startswith(CALLBACK):
+                    raise RuntimeError("Se concedió acceso antes del segundo factor")
+                return None
+            page.locator("#otp").fill(code)
+            page.locator("#kc-login").click()
         page.wait_for_url(CALLBACK + "**", timeout=10000)
         redirect = page.url
     except Exception:
