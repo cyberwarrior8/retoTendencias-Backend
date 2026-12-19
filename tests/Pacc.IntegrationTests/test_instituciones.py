@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import tempfile
 import unittest
 from urllib.error import HTTPError
@@ -19,7 +20,7 @@ class Instituciones(unittest.TestCase):
     def request(self, account, expected, path=ROUTE, method="GET", data=None):
         req = Request(self.base + path, method=method, headers={
             "Authorization": "Bearer " + self.tokens[account],
-            "Content-Type": "application/json"
+            "Content-Type": "application/json", "X-Forwarded-For": "192.0.2.64"
         }, data=None if data is None else json.dumps(data).encode())
         try:
             response = dev.HTTP.open(req, timeout=10)
@@ -55,6 +56,13 @@ class Instituciones(unittest.TestCase):
                     self.check_flow(db)
 
     def check_flow(self, db):
+        migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
+        revertir = (migraciones / "010_auditoria.down.sql").read_text(encoding="utf-8")
+        aplicar = (migraciones / "010_auditoria.sql").read_text(encoding="utf-8")
+        db.sql(f"BEGIN;\n{revertir}\n{aplicar}\nCOMMIT;")
+        vista = (ROOT / "infra/lectura_auditoria.sql").read_text(encoding="utf-8")
+        for tenant in (101, 202):
+            db.sql(f"BEGIN;\n\\set tenant {tenant}\n{vista}\nCOMMIT;", "postgres")
         admin, platform = "admin-a", "plataforma"
         own = ROUTE + "/101"
         other = ROUTE + "/202"
@@ -98,6 +106,16 @@ class Instituciones(unittest.TestCase):
             self.assertEqual(error["code"], code)
         self.assertEqual(self.request(admin, 200, own)["revision"], 1)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.logo_institucion WHERE tenant_id=101"), "0")
+        # ESC-046. Deben revertirse también el nuevo ejercicio, el logo y el historial.
+        db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT simular_fallo CHECK(false) NOT VALID")
+        fallo = self.request(admin, 503, own, "PUT", edit | {"anio": 2027, "moneda": "USD"})
+        self.assertEqual(fallo["code"], "AUDITORIA_NO_DISPONIBLE")
+        self.assertNotIn("Norte", json.dumps(fallo))
+        db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_fallo")
+        self.assertEqual(self.request(admin, 200, own)["revision"], 1)
+        for tabla in ("logo_institucion", "historial_institucion", "evento_auditoria"):
+            self.assertEqual(db.sql(f"SELECT count(*) FROM pacc.{tabla} WHERE tenant_id=101"), "0")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.ejercicio WHERE tenant_id=101 AND anio=2027"), "0")
         updated = self.request(admin, 200, own, "PUT", edit | {"anio": 2027, "moneda": "USD"})
         self.assertEqual(updated["revision"], 2)
         self.assertEqual(updated["moneda"], "USD")
@@ -105,6 +123,8 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(self.request(admin, 409, own, "PUT", edit)["code"], "REVISION_OBSOLETA")
         inactive = self.request(admin, 200, own + "/estado", "PUT", {"activa": False, "revisionEsperada": 2})
         self.assertFalse(inactive["activa"])
+        auditor = "SET ROLE pacc_auditor_101; "
+        self.assertEqual(db.sql(auditor + "SELECT count(*) FROM auditoria_101.eventos", "postgres"), "0")
         self.request(admin, 403, SESSION)
         self.request(admin, 403, own)
         self.assertEqual(self.request(platform, 200, own), inactive)
@@ -116,6 +136,33 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(db.sql("SELECT anterior->>'dominio' FROM pacc.historial_institucion "
                                 "WHERE tenant_id=101 AND revision=2"), "a.example.invalid")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.configuracion WHERE tenant_id=101"), "4")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE entidad='institucion'"), "4")
+        filas = json.loads(db.sql(auditor + """
+            SELECT json_agg(e ORDER BY revision) FROM auditoria_101.eventos e
+            WHERE entidad='institucion'""", "postgres"))
+        self.assertEqual([(e["tenant_id"], e["clave"], e["revision"], e["accion"]) for e in filas],
+                         [(101, "101", 2, "edicion"), (101, "101", 3, "estado"), (101, "101", 4, "estado")])
+        for e in filas:
+            self.assertIn(e["ip"], ("127.0.0.1", "::1", "::ffff:127.0.0.1"))
+            self.assertTrue(e["correlacion"] and e["instante"])
+            self.assertEqual(e["posterior"]["revision"], e["revision"])
+            self.assertEqual(e["anterior"]["revision"], e["revision"] - 1)
+        self.assertEqual(filas[0]["sujeto"], "00000000-0000-4000-8000-000000000301")
+        self.assertEqual(filas[2]["sujeto"], "00000000-0000-4000-8000-000000000401")
+        self.assertEqual(filas[0]["anterior"]["dominio"], "a.example.invalid")
+        self.assertEqual(filas[0]["posterior"]["moneda"], "USD")
+        for dato in ("parametros", "Norte", "logo_ref", LOGO):
+            self.assertNotIn(dato, json.dumps(filas))
+        for consulta in ("SELECT * FROM pacc.evento_auditoria", "SELECT * FROM auditoria_202.eventos",
+                         "DELETE FROM auditoria_101.eventos"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                db.sql(auditor + consulta, "postgres")
+        for consulta in ("SELECT * FROM pacc.evento_auditoria", "DELETE FROM pacc.evento_auditoria",
+                         "UPDATE pacc.configuracion SET vigente=false"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                db.sql(consulta, "pacc_app")
+        with self.assertRaises(subprocess.CalledProcessError):
+            db.sql(f"BEGIN;\n{revertir}\nCOMMIT;")
 
 
 if __name__ == "__main__":

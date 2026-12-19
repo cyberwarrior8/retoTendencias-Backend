@@ -1,10 +1,11 @@
 using Npgsql;
 using Pacc.Application;
 using Pacc.Application.Identity.Contracts;
+using Pacc.Application.Identity.Ports;
 
 namespace Pacc.Infrastructure.Persistence;
 
-public sealed class BaseInstitucional(NpgsqlDataSource source)
+public sealed class BaseInstitucional(NpgsqlDataSource source, IOrigenSolicitud origen)
 {
     public Task<T> EjecutarAsync<T>(long tenantId,
         Func<NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task<T>> operacion,
@@ -25,14 +26,21 @@ public sealed class BaseInstitucional(NpgsqlDataSource source)
             await using var connection = await source.OpenConnectionAsync(ct);
             await using var transaction = await connection.BeginTransactionAsync(ct);
             await using var scope = new NpgsqlCommand(plataforma
-                ? "SELECT set_config('pacc.tenant_id','0',true)"
-                : "SELECT pacc.fijar_contexto($1)", connection, transaction);
+                ? "SELECT set_config('pacc.ip',$1,true), set_config('pacc.correlacion',$2,true), set_config('pacc.tenant_id','0',true)"
+                : "SELECT set_config('pacc.ip',$1,true), set_config('pacc.correlacion',$2,true), pacc.fijar_contexto($3)",
+                connection, transaction);
+            scope.Parameters.AddWithValue(origen.Ip ?? "");
+            scope.Parameters.AddWithValue(origen.Correlacion ?? "");
             if (!plataforma)
                 scope.Parameters.AddWithValue(tenantId);
             await scope.ExecuteNonQueryAsync(ct);
             var result = await operacion(connection, transaction, ct);
             await transaction.CommitAsync(ct);
             return result;
+        }
+        catch (PostgresException ex) when (ex.SqlState == "PA501")
+        {
+            throw new FalloOperacion(503, "AUDITORIA_NO_DISPONIBLE");
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
         {
