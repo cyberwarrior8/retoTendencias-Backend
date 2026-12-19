@@ -1,0 +1,81 @@
+using System.Security.Cryptography;
+using Amazon.S3;
+using Amazon.S3.Model;
+using Pacc.Application.Documents.Ports;
+
+namespace Pacc.Infrastructure.Storage;
+
+// El cliente se resuelve con la credencial del tenant autorizado, nunca con la de administración.
+public sealed class AlmacenS3(long tenant, IAmazonS3 cliente, string bucket) : IAlmacenObjetos
+{
+    private string Clave(Objeto objeto)
+    {
+        if (tenant <= 0 || objeto.TenantId != tenant)
+            throw new UnauthorizedAccessException();
+        if (objeto.Expediente == Guid.Empty || objeto.Documento == Guid.Empty)
+            throw new ArgumentException("Identificador vacío");
+        return $"{tenant}/{objeto.Expediente:N}/{objeto.Documento:N}";
+    }
+
+    public async Task<VersionObjeto> Guardar(Objeto objeto, byte[] contenido, CancellationToken ct)
+    {
+        var clave = Clave(objeto);
+        if (contenido.Length == 0)
+            throw new ArgumentException("Documento vacío");
+        var hash = Convert.ToHexString(SHA256.HashData(contenido));
+        using var stream = new MemoryStream(contenido, writable: false);
+        var resultado = await cliente.PutObjectAsync(new PutObjectRequest
+        {
+            BucketName = bucket,
+            Key = clave,
+            InputStream = stream,
+            ContentType = "application/octet-stream"
+        }, ct);
+        var version = new VersionObjeto(objeto, resultado.VersionId, contenido.LongLength, hash);
+        if (await Verificar(version, ct) != EstadoObjeto.Disponible)
+            throw new IOException("Versión pendiente de conciliación");
+        return version;
+    }
+
+    public async Task<EstadoObjeto> Verificar(VersionObjeto version, CancellationToken ct)
+    {
+        Clave(version.Objeto);
+        if (string.IsNullOrWhiteSpace(version.Version) || version.Version == "null")
+            return EstadoObjeto.Pendiente;
+        try
+        {
+            await Leer(version, ct);
+            return EstadoObjeto.Disponible;
+        }
+        catch (AmazonS3Exception error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return EstadoObjeto.Pendiente;
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested &&
+            error is AmazonS3Exception or HttpRequestException or IOException or TaskCanceledException)
+        {
+            return EstadoObjeto.NoDisponible;
+        }
+    }
+
+    public async Task<byte[]> Leer(VersionObjeto version, CancellationToken ct)
+    {
+        var clave = Clave(version.Objeto);
+        if (string.IsNullOrWhiteSpace(version.Version) || version.Version == "null")
+            throw new InvalidOperationException("Falta la versión de almacenamiento");
+        using var result = await cliente.GetObjectAsync(new GetObjectRequest
+        {
+            BucketName = bucket,
+            Key = clave,
+            VersionId = version.Version
+        }, ct);
+        if (result.VersionId != version.Version || result.ContentLength != version.Longitud)
+            throw new IOException("Metadatos inconsistentes");
+        using var buffer = new MemoryStream();
+        await result.ResponseStream.CopyToAsync(buffer, ct);
+        var bytes = buffer.ToArray();
+        if (bytes.LongLength != version.Longitud || Convert.ToHexString(SHA256.HashData(bytes)) != version.Sha256)
+            throw new IOException("Contenido inconsistente");
+        return bytes;
+    }
+}

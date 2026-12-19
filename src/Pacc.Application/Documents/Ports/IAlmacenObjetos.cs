@@ -1,0 +1,12 @@
+namespace Pacc.Application.Documents.Ports;
+
+public enum EstadoObjeto { Pendiente, Disponible, NoDisponible }
+public sealed record Objeto(long TenantId, Guid Expediente, Guid Documento);
+public sealed record VersionObjeto(Objeto Objeto, string? Version, long Longitud, string Sha256);
+
+public interface IAlmacenObjetos
+{
+    Task<VersionObjeto> Guardar(Objeto objeto, byte[] contenido, CancellationToken ct);
+    Task<EstadoObjeto> Verificar(VersionObjeto version, CancellationToken ct);
+    Task<byte[]> Leer(VersionObjeto version, CancellationToken ct);
+}
