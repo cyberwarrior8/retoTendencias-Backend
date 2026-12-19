@@ -2997,6 +2997,466 @@
         ]
       }
     },
+    "/api/v1/requerimientos/{id}/lineas": {
+      "get": {
+        "tags": [
+          "Requerimientos"
+        ],
+        "summary": "Consultar el detalle de la última revisión del borrador",
+        "operationId": "ConsultarLineas",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "8497375a-715c-4baa-9bc3-620d4c4c68ce"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetalleBorrador"
+                },
+                "example": {
+                  "requerimientoId": "8497375a-715c-4baa-9bc3-620d4c4c68ce",
+                  "revision": 3,
+                  "estado": "borrador",
+                  "moneda": "DOP",
+                  "montoAnual": "20.03",
+                  "lineas": [
+                    {
+                      "lineaId": "b98f7713-1f1f-4de9-8579-be795a54d3ff",
+                      "rubro": "Papelería",
+                      "codigoInsumo": "INS-0001",
+                      "revisionInsumo": 1,
+                      "nombreInsumo": "Resma de papel",
+                      "descripcionTecnica": "Resma",
+                      "codigoUnspsc": "14111507",
+                      "codigoAuxiliar": "211101",
+                      "codigoUnidad": "RES",
+                      "precioUnitario": "10.01",
+                      "cantidadT1": "0.5000",
+                      "cantidadT2": "1.5000",
+                      "cantidadT3": "0.0000",
+                      "cantidadT4": "0.0000",
+                      "importeT1": "5.01",
+                      "importeT2": "15.02",
+                      "importeT3": "0.00",
+                      "importeT4": "0.00",
+                      "importeAnual": "20.03"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Requerimientos"
+        ],
+        "summary": "Reemplazar las líneas de un borrador con una nueva revisión",
+        "description": "Incluir todas las líneas. Omitir lineaId solo en altas. Una lista vacía retira todas. Precio y cantidades son texto decimal con máximo dos y cuatro posiciones respectivamente. La revisión de insumo debe corresponder a la vigente hoy en Santo Domingo.",
+        "operationId": "GuardarLineas",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "8497375a-715c-4baa-9bc3-620d4c4c68ce"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardarLineas"
+              },
+              "example": {
+                "revisionEsperada": 2,
+                "referenciaOperacion": "cbb04d9a-81fd-4556-ab65-292612c15459",
+                "lineas": [
+                  {
+                    "rubro": "Papelería",
+                    "codigoInsumo": "INS-0001",
+                    "revisionInsumo": 1,
+                    "precioUnitario": "10.01",
+                    "cantidadT1": "0.5",
+                    "cantidadT2": "1.5",
+                    "cantidadT3": "0",
+                    "cantidadT4": "0",
+                    "lineaId": null,
+                    "descripcionTecnica": "Resma",
+                    "codigoUnspsc": null,
+                    "codigoAuxiliar": null,
+                    "codigoUnidad": null
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetalleBorrador"
+                },
+                "example": {
+                  "requerimientoId": "8497375a-715c-4baa-9bc3-620d4c4c68ce",
+                  "revision": 3,
+                  "estado": "borrador",
+                  "moneda": "DOP",
+                  "montoAnual": "20.03",
+                  "lineas": [
+                    {
+                      "lineaId": "b98f7713-1f1f-4de9-8579-be795a54d3ff",
+                      "rubro": "Papelería",
+                      "codigoInsumo": "INS-0001",
+                      "revisionInsumo": 1,
+                      "nombreInsumo": "Resma de papel",
+                      "descripcionTecnica": "Resma",
+                      "codigoUnspsc": "14111507",
+                      "codigoAuxiliar": "211101",
+                      "codigoUnidad": "RES",
+                      "precioUnitario": "10.01",
+                      "cantidadT1": "0.5000",
+                      "cantidadT2": "1.5000",
+                      "cantidadT3": "0.0000",
+                      "cantidadT4": "0.0000",
+                      "importeT1": "5.01",
+                      "importeT2": "15.02",
+                      "importeT3": "0.00",
+                      "importeT4": "0.00",
+                      "importeAnual": "20.03"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 409,
+                  "code": "INSUMO_ACTUALIZADO",
+                  "title": "El insumo cambió. Actualice la selección y confirme sus atributos.",
+                  "correlationId": "ejemplo",
+                  "errors": {
+                    "lineas[0].revisionInsumo": [
+                      "El insumo cambió. Actualice la selección y confirme sus atributos."
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/requerimientos/{id}/lineas/operaciones/{referencia}": {
+      "get": {
+        "tags": [
+          "Requerimientos"
+        ],
+        "summary": "Recuperar el detalle confirmado por el mismo sujeto",
+        "operationId": "RecuperarLineas",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "referencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetalleBorrador"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/requerimientos/opciones": {
       "get": {
         "tags": [
@@ -6875,6 +7335,82 @@
         },
         "additionalProperties": false
       },
+      "DatosLinea": {
+        "required": [
+          "rubro",
+          "codigoInsumo",
+          "revisionInsumo",
+          "precioUnitario",
+          "cantidadT1",
+          "cantidadT2",
+          "cantidadT3",
+          "cantidadT4"
+        ],
+        "type": "object",
+        "properties": {
+          "rubro": {
+            "type": "string"
+          },
+          "codigoInsumo": {
+            "type": "string"
+          },
+          "revisionInsumo": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "precioUnitario": {
+            "type": "string"
+          },
+          "cantidadT1": {
+            "type": "string"
+          },
+          "cantidadT2": {
+            "type": "string"
+          },
+          "cantidadT3": {
+            "type": "string"
+          },
+          "cantidadT4": {
+            "type": "string"
+          },
+          "lineaId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "descripcionTecnica": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codigoUnspsc": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codigoAuxiliar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codigoUnidad": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "DatosNodo": {
         "required": [
           "tipo",
@@ -6969,6 +7505,45 @@
           },
           "nombre": {
             "type": "string"
+          }
+        }
+      },
+      "DetalleBorrador": {
+        "required": [
+          "requerimientoId",
+          "revision",
+          "estado",
+          "moneda",
+          "montoAnual",
+          "lineas"
+        ],
+        "type": "object",
+        "properties": {
+          "requerimientoId": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "montoAnual": {
+            "type": "string"
+          },
+          "lineas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineaBorrador"
+            }
           }
         }
       },
@@ -7167,6 +7742,35 @@
           }
         }
       },
+      "GuardarLineas": {
+        "required": [
+          "revisionEsperada",
+          "referenciaOperacion",
+          "lineas"
+        ],
+        "type": "object",
+        "properties": {
+          "revisionEsperada": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "referenciaOperacion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lineas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatosLinea"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "HealthProblem": {
         "required": [
           "status",
@@ -7357,6 +7961,101 @@
           },
           "vigente": {
             "type": "boolean"
+          }
+        }
+      },
+      "LineaBorrador": {
+        "required": [
+          "lineaId",
+          "rubro",
+          "codigoInsumo",
+          "revisionInsumo",
+          "nombreInsumo",
+          "descripcionTecnica",
+          "codigoUnspsc",
+          "codigoAuxiliar",
+          "codigoUnidad",
+          "precioUnitario",
+          "cantidadT1",
+          "cantidadT2",
+          "cantidadT3",
+          "cantidadT4",
+          "importeT1",
+          "importeT2",
+          "importeT3",
+          "importeT4",
+          "importeAnual"
+        ],
+        "type": "object",
+        "properties": {
+          "lineaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rubro": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codigoInsumo": {
+            "type": "string"
+          },
+          "revisionInsumo": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "nombreInsumo": {
+            "type": "string"
+          },
+          "descripcionTecnica": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codigoUnspsc": {
+            "type": "string"
+          },
+          "codigoAuxiliar": {
+            "type": "string"
+          },
+          "codigoUnidad": {
+            "type": "string"
+          },
+          "precioUnitario": {
+            "type": "string"
+          },
+          "cantidadT1": {
+            "type": "string"
+          },
+          "cantidadT2": {
+            "type": "string"
+          },
+          "cantidadT3": {
+            "type": "string"
+          },
+          "cantidadT4": {
+            "type": "string"
+          },
+          "importeT1": {
+            "type": "string"
+          },
+          "importeT2": {
+            "type": "string"
+          },
+          "importeT3": {
+            "type": "string"
+          },
+          "importeT4": {
+            "type": "string"
+          },
+          "importeAnual": {
+            "type": "string"
           }
         }
       },

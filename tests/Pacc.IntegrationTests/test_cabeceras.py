@@ -23,16 +23,16 @@ def operation(data, **patch):
     return data | patch | {"referenciaOperacion": str(uuid4())}
 
 
-class Cabeceras(unittest.TestCase):
+class EscenarioBorrador(unittest.TestCase):
     request = test_periodos.Periodos.request
 
-    def test_cabeceras(self):
+    def ejecutar(self, migration, check):
         accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", "plataforma": "PLATFORM"}
         passwords = {k: secrets.token_hex(24) for k in accounts.values()}
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
             folder = Path(tmp)
             migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
-            for name in ("019_cabeceras.down.sql", "019_cabeceras.sql"):
+            for name in (migration + ".down.sql", migration + ".sql"):
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
             db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))
             with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=240)) as issuer, \
@@ -49,7 +49,12 @@ class Cabeceras(unittest.TestCase):
                     self.tokens = {user: sign_in(browser, issuer, user, passwords[key])["access_token"]
                                    for user, key in accounts.items()}
                     browser.close()
-                    self.check_flow(db)
+                    check(db)
+
+
+class Cabeceras(EscenarioBorrador):
+    def test_cabeceras(self):
+        self.ejecutar("019_cabeceras", self.check_flow)
 
     def check_flow(self, db):
         self.request("plataforma", 403, ROUTE)

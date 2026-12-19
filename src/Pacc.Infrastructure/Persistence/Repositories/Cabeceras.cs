@@ -127,22 +127,24 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
             }
             catch (PostgresException ex)
             {
-                throw ex.SqlState switch
-                {
-                    "P0002" => new FalloOperacion(404),
-                    "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
-                        "Solo se admite captura en un periodo abierto y dentro de sus fechas."),
-                    "PH001" => new FalloOperacion(409, "CONFLICTO_IDEMPOTENCIA", "referenciaOperacion",
-                        "Esta referencia ya identifica otra solicitud."),
-                    "PH002" => new FalloOperacion(422, "REFERENCIA_NO_DISPONIBLE", ex.ColumnName,
-                        "Revise la vigencia, el ejercicio y el ámbito del dato."),
-                    "PH003" => new FalloOperacion(409, "REVISION_OBSOLETA", "revisionEsperada",
-                        "La revisión cambió. Consulte la última antes de continuar."),
-                    "PH004" => new FalloOperacion(409, "ESTADO_NO_EDITABLE", detalle: "El requerimiento ya no es un borrador."),
-                    _ => ex
-                };
+                throw Fallo(ex);
             }
         }, ct);
+
+    internal static Exception Fallo(PostgresException ex) => ex.SqlState switch
+    {
+        "P0002" => new FalloOperacion(404),
+        "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
+            "Solo se admite captura en un periodo abierto y dentro de sus fechas."),
+        "PH001" => new FalloOperacion(409, "CONFLICTO_IDEMPOTENCIA", "referenciaOperacion",
+            "Esta referencia ya identifica otra solicitud."),
+        "PH002" => new FalloOperacion(422, "REFERENCIA_NO_DISPONIBLE", ex.ColumnName,
+            "Revise la vigencia, el ejercicio y el ámbito del dato."),
+        "PH003" => new FalloOperacion(409, "REVISION_OBSOLETA", "revisionEsperada",
+            "La revisión cambió. Consulte la última antes de continuar."),
+        "PH004" => new FalloOperacion(409, "ESTADO_NO_EDITABLE", detalle: "El requerimiento ya no es un borrador."),
+        _ => ex
+    };
 
     private static void Id(NpgsqlCommand cmd, long? id) =>
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
