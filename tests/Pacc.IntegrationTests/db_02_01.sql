@@ -7,6 +7,12 @@ DO $$
 BEGIN
     BEGIN
         INSERT INTO pacc.insumo VALUES
+        (101,'INS-0002',1,E'\t\t\t',NULL,'14111507','211101','RES',1,'ACTIVO','2027-01-01');
+        RAISE EXCEPTION 'Nombre en blanco';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO pacc.insumo VALUES
         (101,'INS-0002',1,'Otro',NULL,'14111507','211101','UND',1,'ACTIVO','2027-01-01');
         RAISE EXCEPTION 'Unidad de B aceptada en A';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
