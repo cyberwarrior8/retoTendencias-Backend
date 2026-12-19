@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "PACC · API de desarrollo",
-    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. Propuesta de escritura futura, sin ruta activa, para EnviarRevision con revisionEsperada '3' y referenciaOperacion 'ejemplo-01'. Consultar el resultado de esa referencia antes de reintentar. Esta consulta no escribe.",
+    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. EnviarRevision usa revisionEsperada y un UUID por operación. Consultar su confirmación antes de reintentar.",
     "version": "1.0.0"
   },
   "paths": {
@@ -4246,6 +4246,392 @@
         ]
       }
     },
+    "/api/v1/requerimientos/{id}/acciones": {
+      "post": {
+        "tags": [
+          "Aprobaciones"
+        ],
+        "summary": "Enviar un borrador a revisión sin reservar saldo",
+        "description": "EnviarRevision requiere requerimientos.enviar en la unidad, revisión actual y UUID por intento lógico.",
+        "operationId": "DecidirRequerimiento",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccionRequerimiento"
+              },
+              "example": {
+                "accion": "EnviarRevision",
+                "revisionEsperada": 3,
+                "referenciaOperacion": "d44f9758-6983-4f13-95bd-35d1aed9348d"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transicion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                },
+                "example": {
+                  "status": 409,
+                  "code": "TECHO_NO_CONFIGURADO",
+                  "title": "Falta configurar un techo obligatorio.",
+                  "correlationId": "ejemplo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/requerimientos/{id}/acciones/{referencia}": {
+      "get": {
+        "tags": [
+          "Aprobaciones"
+        ],
+        "summary": "Recuperar la decisión confirmada del mismo actor",
+        "operationId": "ConfirmacionAccion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "referencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transicion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/requerimientos/en-revision": {
+      "get": {
+        "tags": [
+          "Aprobaciones"
+        ],
+        "summary": "Consultar envíos pendientes por ámbito y periodo",
+        "operationId": "ListarEnRevision",
+        "parameters": [
+          {
+            "name": "periodoId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EnRevision"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalogo/insumos": {
       "get": {
         "tags": [
@@ -6535,6 +6921,38 @@
   },
   "components": {
     "schemas": {
+      "AccionRequerimiento": {
+        "required": [
+          "accion",
+          "revisionEsperada",
+          "referenciaOperacion"
+        ],
+        "type": "object",
+        "properties": {
+          "accion": {
+            "type": "string"
+          },
+          "revisionEsperada": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "referenciaOperacion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "motivo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "AccionUsuario": {
         "required": [
           "accion",
@@ -7636,6 +8054,79 @@
           },
           "vigente": {
             "type": "boolean"
+          }
+        }
+      },
+      "EnRevision": {
+        "required": [
+          "requerimientoId",
+          "revisionActual",
+          "estado",
+          "departamentoId",
+          "periodoId",
+          "anio",
+          "moneda",
+          "montoAnual",
+          "numeroLineas",
+          "instante"
+        ],
+        "type": "object",
+        "properties": {
+          "requerimientoId": {
+            "type": "string"
+          },
+          "revisionActual": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "periodoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "anio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "montoAnual": {
+            "type": "string"
+          },
+          "numeroLineas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "instante": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -8870,6 +9361,52 @@
           }
         }
       },
+      "Transicion": {
+        "required": [
+          "requerimientoId",
+          "revisionActual",
+          "estado",
+          "referenciaOperacion",
+          "accion",
+          "montoAnual",
+          "moneda",
+          "instante"
+        ],
+        "type": "object",
+        "properties": {
+          "requerimientoId": {
+            "type": "string"
+          },
+          "revisionActual": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "referenciaOperacion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accion": {
+            "type": "string"
+          },
+          "montoAnual": {
+            "type": "string"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "instante": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Usuario": {
         "required": [
           "id",
@@ -8984,6 +9521,9 @@
     },
     {
       "name": "Requerimientos"
+    },
+    {
+      "name": "Aprobaciones"
     },
     {
       "name": "Catalogo"
