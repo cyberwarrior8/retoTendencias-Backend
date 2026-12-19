@@ -13,13 +13,14 @@ public sealed class Reportes(BaseInstitucional db) : IReportes
         db.EjecutarAsync(sesion.TenantId, (cn, tx, token) => Opciones(cn, tx, sesion, token), ct);
 
     private static async Task<OpcionesReporte> Opciones(NpgsqlConnection cn, NpgsqlTransaction tx,
-        SesionAutorizada sesion, CancellationToken ct)
+        SesionAutorizada sesion, CancellationToken ct, long? periodoId = null)
     {
-        await using var permiso = new NpgsqlCommand("SELECT pacc.exigir_reportes($1,$2,$3,$4)", cn, tx);
+        await using var permiso = new NpgsqlCommand("SELECT pacc.exigir_reportes($1,$2,$3,$4,$5)", cn, tx);
         permiso.Parameters.AddWithValue(sesion.TenantId);
         permiso.Parameters.AddWithValue(sesion.Sujeto);
         permiso.Parameters.AddWithValue(sesion.Rol);
         permiso.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)sesion.DepartamentoId ?? DBNull.Value);
+        permiso.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)periodoId ?? DBNull.Value);
         await permiso.ExecuteNonQueryAsync(ct);
         await using var batch = new NpgsqlBatch(cn, tx);
         var periodosSql = new NpgsqlBatchCommand("""
@@ -51,7 +52,7 @@ public sealed class Reportes(BaseInstitucional db) : IReportes
     public Task<FuentePanel> ConsultarAsync(SesionAutorizada sesion, FiltroPanel filtro, CancellationToken ct) =>
         db.EjecutarAsync(sesion.TenantId, async (cn, tx, token) =>
         {
-            var opciones = await Opciones(cn, tx, sesion, token);
+            var opciones = await Opciones(cn, tx, sesion, token, filtro.PeriodoId);
             var periodo = opciones.Periodos.SingleOrDefault(p => p.PeriodoId == filtro.PeriodoId) ?? throw new FalloOperacion(404);
             var departamentos = opciones.Departamentos
                 .Where(d => filtro.DepartamentoId is null || d.DepartamentoId == filtro.DepartamentoId).ToArray();

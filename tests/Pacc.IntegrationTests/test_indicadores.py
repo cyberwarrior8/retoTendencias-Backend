@@ -1,11 +1,13 @@
 """BE-09-01 · ESC-043. Control manual por periodo, departamento, trimestre y corte."""
+from concurrent.futures import ThreadPoolExecutor
+import time
 from datetime import datetime, timedelta, timezone
 import unittest
 
 from escenario_aprobacion import A, ADMIN, USERS
 from escenario_compras import COMPRAS
 from escenario_reportes import AUDITOR, AUTORIDAD, AUTORIDAD_B, CONSULTOR, OPCIONES, EscenarioReportes
-from test_envio import balances
+from test_envio import CONTEXT, balances
 
 
 def cifras(plan, ejecutado, desviacion, porcentaje, variacion, pendiente, cumplimiento, dias):
@@ -70,6 +72,43 @@ class Indicadores(EscenarioReportes):
         self.assertEqual(vigente["versionId"], nueva["versionId"])
         self.assertEqual(vigente["total"], cifras("70.09", "6.00", "-64.09", "8.56", "-91.44", "5.00", "25.00", "4.67"))
         self.assertEqual(self.panel(corte=actual["corte"]), actual)
+
+        self.corte_en_espera(db, actual)
+
+    def corte_en_espera(self, db, anterior):
+        # Retener el COMMIT hasta que la consulta del panel esté esperando al escritor de 035.
+        barrera = CONTEXT + f"""
+            BEGIN;
+            SELECT pacc.registrar_ejecucion(101,'{self.subjects[COMPRAS]}',solicitud_id,expediente_id,
+                'pago','P-6',registro_id,'DOP',1.00,NULL,'{self.draft["anio"]}-09-10',gen_random_uuid())
+            FROM pacc.registro_ejecucion WHERE tenant_id=101 AND tipo='factura' AND numero='FAC-4';
+            SELECT pg_advisory_xact_lock(3709,1);
+            DO $$
+            DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
+            BEGIN
+                LOOP
+                    PERFORM pg_stat_clear_snapshot();
+                    EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
+                        AND usename='pacc_app' AND wait_event_type='Lock' AND query LIKE '%pacc.exigir_reportes(%');
+                    IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'La consulta no esperó al pago'; END IF;
+                    PERFORM pg_sleep(0.02);
+                END LOOP;
+            END $$;
+            COMMIT;"""
+        with ThreadPoolExecutor(1) as pool:
+            en_curso = pool.submit(db.sql, barrera, "postgres")
+            limite = time.monotonic() + 5
+            while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                    AND classid=3709 AND objid=1 AND granted)""") != "t":
+                if en_curso.done():
+                    en_curso.result()
+                self.assertLess(time.monotonic(), limite)
+                time.sleep(0.025)
+            consulta = self.panel()
+            en_curso.result()
+        self.assertEqual(consulta["total"]["ejecutado"], "7.00")
+        self.assertEqual(self.panel(corte=consulta["corte"]), consulta)
+        self.assertEqual(self.panel(corte=anterior["corte"]), anterior)
 
     def desgloses(self, departamentos):
         for dept, total in departamentos.items():
