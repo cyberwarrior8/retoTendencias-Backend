@@ -29,7 +29,7 @@ public sealed class ImportadorCatalogo(BaseInstitucional db) : IImportadorCatalo
     private Task<LoteConfirmado> EjecutarAsync(long tenant, string sujeto, string referencia, byte[] datos,
         Func<List<FilaInsumo>> leer, long? esperada, CancellationToken cancelar)
     {
-        if (string.IsNullOrWhiteSpace(referencia) || referencia.Length > 128)
+        if (string.IsNullOrWhiteSpace(referencia) || referencia.EnumerateRunes().Count() > 128)
             throw new CargaInvalida(new ErrorCatalogo(0, "referencia", "REFERENCIA_INVALIDA"));
         if (datos.Length is 0 or > Plantilla.MaxBytes)
             throw new CargaInvalida(new ErrorCatalogo(0, "archivo", "TAMANO_INVALIDO"));

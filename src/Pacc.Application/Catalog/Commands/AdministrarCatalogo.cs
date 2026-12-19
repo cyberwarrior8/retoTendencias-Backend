@@ -25,7 +25,7 @@ public sealed class AdministrarCatalogo(ICatalogo catalogo, IImportadorCatalogo 
             throw Invalido("estado", "Elija ACTIVO o INACTIVO.");
         if (q.Pagina is < 1 || q.Tamano is < 1 or > 100)
             throw Invalido("pagina", "Use una página positiva y un tamaño entre 1 y 100.");
-        if (q.Texto is { Length: > 200 } || q.Texto?.Any(char.IsControl) == true ||
+        if (q.Texto?.EnumerateRunes().Count() > 200 || q.Texto?.Any(char.IsControl) == true ||
             q.Codigo is { Length: > 32 } || q.Codigo?.Any(char.IsControl) == true)
             throw Invalido("texto", "Revise el texto y el código de búsqueda.");
         var fecha = q.Fecha ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
@@ -87,7 +87,7 @@ public sealed class AdministrarCatalogo(ICatalogo catalogo, IImportadorCatalogo 
 
     private static void ValidarReferencia(string? referencia)
     {
-        if (string.IsNullOrWhiteSpace(referencia) || referencia.Length > 128 ||
+        if (string.IsNullOrWhiteSpace(referencia) || referencia.EnumerateRunes().Count() > 128 ||
             referencia.Any(char.IsControl) || referencia.Trim() != referencia)
             throw Invalido("referenciaOperacion", "Indique una referencia de hasta 128 caracteres.");
     }

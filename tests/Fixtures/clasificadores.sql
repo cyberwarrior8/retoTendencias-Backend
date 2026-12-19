@@ -2,7 +2,8 @@
 INSERT INTO pacc.ejercicio (tenant_id, ejercicio_id, anio, moneda) VALUES (101, 1002, 2027, 'DOP');
 INSERT INTO pacc.auxiliares_presupuestarios (tenant_id, codigo_auxiliar, nombre) VALUES
     (101, '211101', 'Auxiliar de A'), (202, '211101', 'Auxiliar de B'),
-    (202, 'EXCLUSIVO-B', 'Solo para B');
+    (202, 'EXCLUSIVO-B', 'Solo para B')
+ON CONFLICT (tenant_id,codigo_auxiliar) DO NOTHING;
 
 -- El mismo código de negocio se puede repetir en otra institución o ejercicio.
 DO $$

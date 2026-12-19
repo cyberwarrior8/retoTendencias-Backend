@@ -126,8 +126,10 @@ public static class Plantilla
 
             ValidarCampo(1, Regex.IsMatch(f[1], @"\A[A-Z0-9_-]{2,32}\z"));
             ValidarCampo(1, vistos.Add(f[1]), "CODIGO_INSUMO_DUPLICADO");
-            ValidarCampo(2, f[2].Trim().Length >= 3 && f[2].Length <= 200 && !f[2].Contains('\0'));
-            ValidarCampo(3, f[3].Length <= 500 && !f[3].Contains('\0'));
+            // PostgreSQL length(text) cuenta puntos de código, no unidades UTF-16.
+            ValidarCampo(2, f[2].Trim().EnumerateRunes().Count() >= 3 &&
+                f[2].EnumerateRunes().Count() <= 200 && !f[2].Contains('\0'));
+            ValidarCampo(3, f[3].EnumerateRunes().Count() <= 500 && !f[3].Contains('\0'));
             foreach (int i in new[] { 2, 3 })
                 ValidarCampo(i, !Regex.IsMatch(f[i], @"^\s*[=+@-]"), "FORMULA_NO_PERMITIDA");
             ValidarCampo(4, Regex.IsMatch(f[4], @"\A[0-9]{8}\z"));
