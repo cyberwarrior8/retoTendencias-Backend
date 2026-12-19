@@ -47,7 +47,12 @@ BEGIN
     IF anterior.revision IS DISTINCT FROM esperada THEN
         RAISE EXCEPTION 'Revisión obsoleta' USING ERRCODE='PR001';
     END IF;
-    IF anterior.estado <> 'activo' OR anterior.pendiente IS NOT NULL THEN
+    -- Retirar todo el acceso funcional no requiere habilitar la cuenta ni esperar al IdP.
+    -- Se conservan estado, pendiente y el corte de los tokens revocados.
+    IF (anterior.estado <> 'activo' OR anterior.pendiente IS NOT NULL) AND NOT (
+        perfil IS NOT DISTINCT FROM 'sin_rol' AND acciones IS NOT DISTINCT FROM ARRAY[]::text[]
+        AND (anterior.estado='bloqueado' OR anterior.estado='activo' AND anterior.pendiente='recuperar')
+    ) THEN
         RAISE EXCEPTION 'Cuenta no disponible' USING ERRCODE='PR002';
     END IF;
     SELECT permisos INTO disponibles FROM pacc.rol_delegable WHERE rol=perfil;

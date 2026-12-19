@@ -68,6 +68,7 @@ class Permisos(unittest.TestCase):
         director = read + ["aprobaciones.consultar", "aprobaciones.aprobar_area"]
         assign(planner, "director", director, 404, path=other)
         assign(another, "director", director, 409, path=different)
+        assign(another, "sin_rol", [], 409, path=different)
         for role, actions in [("director", director + ["requerimientos.editar"]),
                               ("director", ["aprobaciones.aprobar_area"]), ("director", []),
                               ("consultor", read + read), ("consultor", ["usuarios.administrar"]),
