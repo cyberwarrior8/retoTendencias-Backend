@@ -1,3 +1,4 @@
+using System.Globalization;
 using Npgsql;
 using NpgsqlTypes;
 using Pacc.Application;
@@ -38,7 +39,7 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand(
-                "SELECT pacc.registrar_ejecucion($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)", cn, tx);
+                "SELECT pacc.registrar_ejecucion($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12)", cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(actor.Sujeto);
             cmd.Parameters.AddWithValue(solicitudId);
@@ -49,7 +50,8 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
             cmd.Parameters.AddWithValue(datos.Moneda);
             cmd.Parameters.AddWithValue(importe);
             cmd.Parameters.AddWithValue(NpgsqlDbType.Numeric, (object?)cantidad ?? DBNull.Value);
-            cmd.Parameters.AddWithValue(datos.Fecha);
+            // Conservar los extremos del calendario sin convertirlos en infinitos de PostgreSQL.
+            cmd.Parameters.AddWithValue(datos.Fecha.ToString("O", CultureInfo.InvariantCulture));
             cmd.Parameters.AddWithValue(datos.ReferenciaOperacion);
             long id;
             try

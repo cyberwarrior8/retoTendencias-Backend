@@ -35,8 +35,6 @@ public sealed class GestionarEjecucion(IEjecucion ejecucion)
             throw Error("origenId", "Indique el documento anterior solo cuando corresponda.");
         if (!Regex.IsMatch(datos.Numero ?? "", @"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,49}\z"))
             throw Error("numero", "Use de 1 a 50 letras ASCII, dígitos, puntos, barras, guiones o guiones bajos.");
-        if (datos.Fecha == default)
-            throw Error("fecha", "Indique la fecha del documento.");
         if (!Regex.IsMatch(datos.Moneda ?? "", @"\A[A-Z]{3}\z"))
             throw Error("moneda", "Indique la moneda de la solicitud.");
         if (datos.Importe is null || !Regex.IsMatch(datos.Importe, @"\A(?:0|[1-9][0-9]{0,15})\.[0-9]{2}\z") ||

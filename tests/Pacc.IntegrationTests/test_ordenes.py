@@ -26,6 +26,9 @@ class Ordenes(DosInstituciones):
         self.registrar(a, orden, 404, B)
         self.registrar(a, orden | {"expedienteId": b["expedienteId"]}, 404)
         self.registrar(a, orden | {"tenantId": 202}, 400)
+        self.registrar(a, {k: v for k, v in orden.items() if k != "fecha"}, 400)
+        for fecha in ("0001-01-01", "9999-12-31"):
+            self.assertEqual(self.registrar(a, orden | {"fecha": fecha}, 422)["code"], "FECHA_INCOMPATIBLE")
         for patch in ({"numero": " A"}, {"numero": "Z" * 51}, {"tipo": "otro"}, {"origenId": 1},
                       {"importe": "0.00"}, {"importe": "0.001"}, {"cantidad": "0.00001"}, {"cantidad": None},
                       {"moneda": "USD"}, {"fecha": f"{a['anio']-1}-01-01"}):

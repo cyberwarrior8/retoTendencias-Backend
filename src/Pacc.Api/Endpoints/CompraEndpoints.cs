@@ -46,7 +46,7 @@ internal static class CompraEndpoints
             (long id, RegistrarEjecucion datos, HttpContext http, GestionarEjecucion servicio, CancellationToken ct) =>
                 servicio.RegistrarAsync(http.Sesion(), id, datos, ct)).WithName("RegistrarEjecucionCompra")
             .WithSummary("Registrar una orden o un contrato en el expediente")
-            .WithDescription("Para una orden, omita origenId. Para un contrato, indique el registro de la orden. " +
+            .WithDescription("Para una orden, envíe origenId con valor null. Para un contrato, indique el registro de la orden. " +
                 "Número único por institución y tipo. Importe con dos decimales, cantidad con hasta cuatro y fecha del ejercicio. " +
                 "Reutilice el mismo UUID y cuerpo si se pierde la respuesta.");
         foreach (var ruta in new[] { modalidades, lineas, iniciar, proceso, recibo, lista, generar, solicitud, historial, registrar })
