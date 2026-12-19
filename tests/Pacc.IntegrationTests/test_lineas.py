@@ -129,6 +129,8 @@ class Lineas(EscenarioBorrador):
         self.assertEqual(self.request(A, 200, path, "PUT", data), first)
         self.assertEqual(self.request(A, 200, path, "PUT", save(4)), empty | {"revision": 5})
 
+        [planner] = self.request(ADMIN, 200, "/api/v1/usuarios")
+        self.invalid_references(db, draft)
         self.request(ADMIN, 200, "/api/v1/periodos/" + str(pid) + "/estado", "PUT",
                      {"accion": "cerrar", "revisionEsperada": 1})
         self.assertEqual(self.request(A, 409, path, "PUT", save(5))["code"], "PERIODO_NO_DISPONIBLE")
@@ -139,12 +141,58 @@ class Lineas(EscenarioBorrador):
             FROM pacc.evento_auditoria WHERE tenant_id=101 AND accion='guardar_lineas' AND clave='{rid}'
                 AND ip IS NOT NULL AND correlacion<>'' AND (anterior->>'revision')::bigint=revision-1
             ORDER BY revision"""), "2|2|95.03\n4|1|" + MAX + "\n5|0|0.00")
-        [planner] = self.request(ADMIN, 200, "/api/v1/usuarios")
         self.request(ADMIN, 200, f"/api/v1/usuarios/{planner['id']}/permisos", "PUT",
                      {"rol": "consultor", "permisos": ["requerimientos.consultar"],
                       "revisionEsperada": planner["revision"]})
         self.assertEqual(self.request(A, 200, path)["revision"], 5)
         self.request(A, 403, path, "PUT", data)
+
+    def invalid_references(self, db, draft):
+        self.request(ADMIN, 201, ITEMS, "POST", operation(ITEM, codigo="MATERIAL"))
+        line = PAPER | {"codigoInsumo": "MATERIAL"}
+        context = """BEGIN;
+            SET LOCAL pacc.tenant_id='101';
+            SET LOCAL pacc.ip='127.0.0.1';
+            SET LOCAL pacc.correlacion='referencias';"""
+        uid = int(db.sql(context + """
+            INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,sujeto,estado,resultado,actor)
+            VALUES(101,'Responsable','responsable@example.invalid',11,'demo','responsable','activo','ALTA_DEMO','demo')
+            RETURNING usuario_id;
+            COMMIT;"""))
+        user = f"/api/v1/usuarios/{uid}"
+        options = self.request(A, 200, OPTIONS)
+
+        def create(field, value):
+            return self.request(A, 201, ROUTE, "POST", operation(draft | {field: value}))
+
+        def rejected(header, field):
+            detail = ROUTE + "/" + header["requerimientoId"]
+            problem = self.request(A, 422, detail + "/lineas", "PUT", save(1, line))
+            self.assertEqual(problem["code"], "REFERENCIA_NO_DISPONIBLE")
+            self.assertIn(field, problem["errors"])
+            self.assertEqual(self.request(A, 200, detail), header)
+            self.assertEqual(self.request(A, 200, detail + "/lineas")["lineas"], [])
+
+        # El responsable de la cabecera no ocupa un cargo del organigrama. El traslado es válido.
+        header = create("responsableId", uid)
+        move = {"nombre": "Responsable", "departamentoId": 12, "revisionEsperada": 1}
+        moved = self.request(ADMIN, 200, user, "PUT", move)
+        rejected(header, "responsableId")
+        self.request(ADMIN, 200, user, "PUT", move | {"departamentoId": 11, "revisionEsperada": moved["revision"]})
+        for state in ("pendiente='recuperar'", "pendiente=NULL,estado='desactivado'"):
+            db.sql(context + f"""UPDATE pacc.usuario SET {state},revision=revision+1
+                WHERE tenant_id=101 AND usuario_id={uid}; COMMIT;""")
+            rejected(header, "responsableId")
+        for table, field, key, status in [("proyecto", "proyectoId", "proyecto_id", "activo"),
+                                          ("fuente", "fuenteId", "fuente_id", "activo"),
+                                          ("organizacion", "areaId", "nodo_id", "activa")]:
+            value = 15 if field == "areaId" else options[table + "s"][0][field]
+            header = create(field, value)
+            db.sql(f"UPDATE pacc.{table} SET {status}=false WHERE tenant_id=101 AND {key}={value}")
+            rejected(header, field)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='guardar_lineas'"), "3")
+        self.assertEqual(db.sql("""SELECT has_function_privilege('pacc_app',
+            'pacc.validar_referencias_captura(bigint,bigint,bigint,bigint,bigint,bigint,bigint)','EXECUTE')"""), "f")
 
     def invalid_lines(self, path):
         for key, bad in [("rubro", "  "), ("rubro", "📦" * 121), ("descripcionTecnica", "a" * 2001),

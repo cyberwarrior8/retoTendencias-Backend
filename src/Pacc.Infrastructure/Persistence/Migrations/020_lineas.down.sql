@@ -6,4 +6,5 @@ BEGIN
     END IF;
 END $$;
 DROP FUNCTION pacc.guardar_lineas(bigint,text,bigint,text,bigint,uuid,text,jsonb);
+DROP FUNCTION pacc.validar_referencias_captura(bigint,bigint,bigint,bigint,bigint,bigint,bigint);
 DROP TABLE pacc.operacion_lineas;
