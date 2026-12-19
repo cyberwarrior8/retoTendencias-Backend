@@ -6,16 +6,56 @@ using Pacc.Application.Identity.Ports;
 
 namespace Pacc.Infrastructure.Persistence.Repositories;
 
-public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios
+public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, IRoles
 {
     private const string Campos = """
         usuario_id,tenant_id,nombre,correo,departamento_id,estado,
-        CASE WHEN emisor='demo' THEN 'planificador' ELSE 'sin_rol' END,
-        revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta
+        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos
         """;
 
     public Task<Usuario[]> ConsultarAsync(SesionAutorizada actor, long? id, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, (c, tx, token) => Leer(c, tx, actor, id, false, token), ct);
+
+    public Task<RolDelegable[]> ListarAsync(long tenantId, CancellationToken ct) =>
+        db.EjecutarAsync(tenantId, async (c, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand(
+                "SELECT rol,ambito,permisos FROM pacc.rol_delegable ORDER BY rol", c, tx);
+            List<RolDelegable> catalogo = [];
+            await using var rows = await cmd.ExecuteReaderAsync(token);
+            while (await rows.ReadAsync(token))
+                catalogo.Add(new RolDelegable(rows.GetString(0), rows.GetString(1), rows.GetFieldValue<string[]>(2)));
+            return catalogo.ToArray();
+        }, ct);
+
+    public Task<Usuario> AsignarAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("SELECT pacc.asignar_permisos($1,$2,$3,$4,$5,$6)", c, tx);
+            cmd.Parameters.AddWithValue(actor.TenantId);
+            cmd.Parameters.AddWithValue(id);
+            cmd.Parameters.AddWithValue(actor.Sujeto);
+            cmd.Parameters.AddWithValue(asignacion.RevisionEsperada);
+            cmd.Parameters.AddWithValue(asignacion.Rol);
+            cmd.Parameters.AddWithValue(asignacion.Permisos);
+            try
+            {
+                await cmd.ExecuteNonQueryAsync(token);
+                return (await Leer(c, tx, actor, id, false, token)).Single();
+            }
+            catch (PostgresException error) when (error.SqlState is "P0002" or "PR001" or "PR002" or "PR003")
+            {
+                throw error.SqlState switch
+                {
+                    "P0002" => new FalloOperacion(404),
+                    "PR001" => new FalloOperacion(409),
+                    "PR002" => new FalloOperacion(409, "CUENTA_NO_DISPONIBLE", detalle:
+                        "Seleccione una cuenta activa sin acciones pendientes."),
+                    _ => new FalloOperacion(422, "PERMISOS_NO_DELEGABLES", "permisos",
+                        "Elija permisos del mismo rol e incluya la consulta de cada módulo.")
+                };
+            }
+        }, ct);
 
     private static async Task<Usuario[]> Leer(NpgsqlConnection c, NpgsqlTransaction tx, SesionAutorizada actor,
         long? id, bool bloquear, CancellationToken ct)
@@ -39,7 +79,7 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios
     private static Usuario LeerFila(NpgsqlDataReader row) =>
         new(row.GetInt64(0), row.GetInt64(1), row.GetString(2), row.GetString(3), row.GetInt64(4),
             row.GetString(5), row.GetString(6), row.GetInt64(7), row.GetString(8),
-            row.IsDBNull(9) ? null : row.GetString(9), row.GetString(10), row.GetString(11),
+            row.IsDBNull(9) ? null : row.GetString(9), row.GetFieldValue<string[]>(14), row.GetString(10), row.GetString(11),
             row.IsDBNull(12) ? null : row.GetString(12), row.GetInt64(13));
 
     public Task<Usuario> CrearAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct) =>

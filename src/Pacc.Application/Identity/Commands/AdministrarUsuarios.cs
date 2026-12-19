@@ -15,7 +15,10 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
     public async Task<Usuario> ConsultarAsync(SesionAutorizada actor, long id, CancellationToken ct)
     {
         Autorizar(actor, lectura: true);
-        return (await usuarios.ConsultarAsync(actor, id, ct)).SingleOrDefault() ?? throw new FalloOperacion(404);
+        var usuario = (await usuarios.ConsultarAsync(actor, id, ct)).SingleOrDefault() ?? throw new FalloOperacion(404);
+        actor.Exigir(actor.Permisos.Contains("usuarios.consultar") ? "usuarios.consultar" : "usuarios.administrar",
+            usuario.TenantId, usuario.DepartamentoId);
+        return usuario;
     }
 
     public async Task<Usuario> InvitarAsync(SesionAutorizada actor, AltaUsuario datos, CancellationToken ct)
@@ -104,6 +107,7 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
 
     private static void ValidarDestino(SesionAutorizada actor, Usuario usuario)
     {
+        actor.Exigir("usuarios.administrar", usuario.TenantId, usuario.DepartamentoId);
         if (actor.Sujeto == usuario.Sujeto)
             throw new FalloOperacion(403);
     }

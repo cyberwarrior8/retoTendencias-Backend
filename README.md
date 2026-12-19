@@ -1,5 +1,7 @@
 # PACC · retoTendencias-Backend
 
+La [matriz de roles y permisos](docs/BE-01-04.md) describe la delegación, el alcance por departamento o institución y cómo comprobar la revocación con una sesión abierta.
+
 La [guía de administración institucional](docs/BE-01-02.md) explica el alta, el ejercicio, la baja y la recuperación. El arranque local aplica las migraciones y prepara las instituciones sintéticas en la base de Compose. Una copia gestionada manualmente debe mantener su propio ciclo de migraciones.
 
 La [guía de identidad de SEC-01-01](docs/SEC-01-01.md) explica la sesión OIDC y las cuentas de arranque. La [guía de usuarios de BE-01-03](docs/BE-01-03.md) cubre invitaciones, cambios de departamento, bloqueos y recuperación. Al actualizar desde una versión sin volumen de Keycloak, ejecute `python infra/dev.py down` antes de ejecutar `up`. El primer arranque importa el realm y los siguientes conservan las cuentas.

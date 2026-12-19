@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Pacc.Application.Identity.Contracts;
 
 public sealed record Usuario(long Id, long TenantId, string Nombre, string Correo, long DepartamentoId,
-    string Estado, string Rol, long Revision, string Resultado, string? Pendiente,
+    string Estado, string Rol, long Revision, string Resultado, string? Pendiente, string[] Permisos,
     [property: JsonIgnore] string Emisor, [property: JsonIgnore] string Cuenta,
     [property: JsonIgnore] string? Sujeto, [property: JsonIgnore] long RevocadoHasta);
 

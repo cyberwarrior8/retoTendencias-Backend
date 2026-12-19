@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS pacc_dev.migracion (archivo text PRIMARY KEY);
                if not p.name.endswith(".down.sql")}
     scripts["demo-aislamiento"] = sample
     scripts["demo-usuarios"] = (FIXTURES / "usuarios.sql").read_text(encoding="utf-8")
+    scripts["demo-permisos"] = (FIXTURES / "permisos.sql").read_text(encoding="utf-8")
     for name, sql in scripts.items():
         lines.extend([f"SELECT NOT EXISTS(SELECT FROM pacc_dev.migracion WHERE archivo='{name}') AS aplicar \\gset",
                       r"\if :aplicar", sql, f"INSERT INTO pacc_dev.migracion VALUES ('{name}');", r"\endif"])

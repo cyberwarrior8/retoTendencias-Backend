@@ -10,7 +10,13 @@ internal static class UsuarioEndpoints
 
     internal static void MapUsuarios(this WebApplication app)
     {
+        app.MapGet("/api/v1/roles", (HttpContext http, AdministrarRoles servicio, CancellationToken ct) =>
+            servicio.ListarAsync(http.Sesion(), ct)).RequireAuthorization()
+            .WithTags("Usuarios").WithName("ListarRoles").Respuestas();
         var grupo = app.MapGroup(Ruta).RequireAuthorization().WithTags("Usuarios");
+        grupo.MapPut("/{id:long}/permisos", (long id, AsignacionRol datos, HttpContext http,
+            AdministrarRoles servicio, CancellationToken ct) =>
+            servicio.AsignarAsync(http.Sesion(), id, datos, ct)).WithName("AsignarPermisos").Respuestas();
         grupo.MapGet("", (HttpContext http, AdministrarUsuarios servicio, CancellationToken ct) =>
             servicio.ListarAsync(http.Sesion(), ct)).WithName("ListarUsuarios").Respuestas();
         grupo.MapGet("/{id:long}", (long id, HttpContext http, AdministrarUsuarios servicio, CancellationToken ct) =>

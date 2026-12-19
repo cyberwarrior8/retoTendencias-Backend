@@ -83,8 +83,11 @@ internal static class Identidad
         });
         builder.Services.AddSingleton(new MembresiasJson(options["MembershipsPath"]));
         builder.Services.AddScoped<IMembresias, Membresias>();
-        builder.Services.AddScoped<IUsuarios>(sp =>
+        builder.Services.AddScoped(sp =>
             new Usuarios(sp.GetRequiredService<BaseInstitucional>(), issuer ?? ""));
+        builder.Services.AddScoped<IUsuarios>(sp => sp.GetRequiredService<Usuarios>());
+        builder.Services.AddScoped<IRoles>(sp => sp.GetRequiredService<Usuarios>());
+        builder.Services.AddScoped<AdministrarRoles>();
         builder.Services.AddScoped<AdministrarUsuarios>();
         builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
