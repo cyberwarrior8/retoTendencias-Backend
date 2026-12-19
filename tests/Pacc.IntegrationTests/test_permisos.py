@@ -54,6 +54,8 @@ class Permisos(unittest.TestCase):
         [planner] = self.request()
         target = USERS + "/" + str(planner["id"])
         other = USERS + "/" + db.sql("SELECT usuario_id FROM pacc.usuario WHERE tenant_id=202")
+        session_b = self.request(SESSION, user="b")
+        revision_b = db.sql("SELECT revision FROM pacc.usuario WHERE tenant_id=202")
         # El IdP no está configurado para enviar correo en esta prueba. La cuenta pendiente no puede recibir roles.
         another = self.request(USERS, 202, {"nombre": "Otra persona", "correo": "otra@example.invalid",
                                            "departamentoId": 12}, "POST")
@@ -100,7 +102,24 @@ class Permisos(unittest.TestCase):
         self.assertIsNone(self.request(SESSION, user="a")["departamentoId"])
         self.assertEqual(budget["departamentoId"], 11)
         self.request(target, 403, user="a")
-        restored = assign(budget, "consultor", read)
+        # QA-01-01. Comprobar el acceso administrativo con cada perfil institucional.
+        # El permiso de plan no equivale a una aprobación ejecutada.
+        assigned = budget
+        for role, permissions, read_drafts in [
+                ("auditor", ["requerimientos.consultar", "auditoria.consultar"], True),
+                ("autoridad", ["planes.consultar", "planes.aprobar"], False)]:
+            with self.subTest(rol=role):
+                assigned = assign(assigned, role, permissions)
+                session = self.request(SESSION, user="a")
+                self.assertEqual((session["rol"], session["tenantId"], session["departamentoId"]),
+                                 (role, 101, None))
+                self.assertCountEqual(session["permisos"], ["sesion.consultar", *permissions])
+                self.request("/api/v1/requerimientos", 200 if read_drafts else 403, user="a")
+                self.request(target, 403, user="a")
+                assign(assigned, "consultor", read, 403, user="a")
+                self.assertEqual(self.request(target), assigned)
+                self.assertEqual(self.request(SESSION, user="a"), session)
+        restored = assign(assigned, "consultor", read)
         self.assertEqual(self.request(target, user="a"), restored)
         # Un error de auditoría ha de revertir el cambio de permisos y la revisión.
         db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT simular_error CHECK (entidad<>'permisos') NOT VALID")
@@ -112,7 +131,10 @@ class Permisos(unittest.TestCase):
         self.request(target, 403, user="a")
         self.request(ROLES, 403, user="a")
         self.assertEqual(self.request(SESSION, user="a")["permisos"], ["sesion.consultar"])
-        self.assertIn("requerimientos.editar", self.request(SESSION, user="b")["permisos"])
+        self.assertIn("requerimientos.editar", session_b["permisos"])
+        self.assertEqual(self.request(SESSION, user="b"), session_b)
+        self.assertEqual(db.sql("SELECT revision FROM pacc.usuario WHERE tenant_id=202"), revision_b)
+        self.assertEqual(self.request(different), another)
         # El administrador de departamento conserva gestión de usuarios, pero no delegación.
         admin = next(record for record in directory["miembros"] if record["rol"] == "administrador")
         admin["departamentoId"] = 11
@@ -121,9 +143,8 @@ class Permisos(unittest.TestCase):
         self.assertEqual(self.request(target), removed)
         events = json.loads(db.sql("""SELECT json_agg(a ORDER BY evento_id) FROM pacc.evento_auditoria a
                                     WHERE entidad='permisos'"""))
-        self.assertEqual(len(events), 5)
         self.assertEqual([row["posterior"]["rol"] for row in events],
-                         ["director", "consultor", "presupuesto", "consultor", "sin_rol"])
+                         ["director", "consultor", "presupuesto", "auditor", "autoridad", "consultor", "sin_rol"])
         for event in events:
             self.assertEqual((event["tenant_id"], event["clave"], event["sujeto"]),
                              (101, str(planner["id"]), admin["sujeto"]))

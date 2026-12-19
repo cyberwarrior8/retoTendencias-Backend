@@ -182,7 +182,10 @@ class Presupuesto(unittest.TestCase):
         self.assertEqual(len(visible), 5)
         self.assertNotIn(12, [n["departamentoId"] for n in visible])
         self.request(SALDO + "12", 404, user="a")
-        self.request(path, 403, change | {"revisionEsperada": 2}, "PUT", "a")
+        self.request(path, 403, change | {"revisionEsperada": 2, "monto": "80.00"}, "PUT", "a")
+        self.assertEqual(self.request(scope)[1], updated)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria "
+                                "WHERE entidad='techo' AND tenant_id=101"), "7")
         self.assertEqual(self.request(BASE + "/2001/techos", user="b"), [])
         self.assertEqual(self.request(BASE + "/2001/clasificadores", user="b"), other)
 
