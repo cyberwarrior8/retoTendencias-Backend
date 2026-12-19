@@ -48,7 +48,8 @@ public sealed class AdministrarInstituciones(IInstituciones repository)
             throw Invalido("moneda", "Use tres letras para la moneda.");
         if (normal.Parametros is null || normal.Parametros.Count > 50 ||
             normal.Parametros.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Key.Length > 64 ||
-                p.Key.Any(char.IsControl) || p.Value is null || p.Value.Length > 500 || p.Value.Contains('\0')))
+                p.Key.Any(char.IsControl) || p.Value.ToString().Length > 500 ||
+                p.Value.GetRawText().Contains(@"\u0000", StringComparison.Ordinal)))
             throw Invalido("parametros", "Revise las claves y los valores de los parámetros.");
         return repository.GuardarAsync(actor, id, normal, LeerLogo(normal.LogoPng), ct);
     }

@@ -34,7 +34,7 @@ public sealed class Instituciones(BaseInstitucional db) : IInstituciones
         while (await rows.ReadAsync(ct))
             result.Add(new Institucion(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), rows.GetString(3),
                 rows.GetBoolean(4), rows.GetInt64(5), rows.GetInt16(6), rows.GetString(7),
-                JsonSerializer.Deserialize<Dictionary<string, string>>(rows.GetString(8))!,
+                JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rows.GetString(8))!,
                 rows.IsDBNull(9) ? null : Convert.ToBase64String(rows.GetFieldValue<byte[]>(9)), rows.GetInt64(10)));
         return result.ToArray();
     }

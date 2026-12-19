@@ -70,6 +70,18 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(created["revision"], 1)
         self.assertEqual(created["logoPng"], LOGO)
         self.assertEqual(self.request(platform, 200, ROUTE + "/" + str(created["tenantId"])), created)
+        falta_logo = {k: v for k, v in payload.items() if k != "logoPng"}
+        url_creada = ROUTE + "/" + str(created["tenantId"])
+        self.request(platform, 400, url_creada, "PUT", falta_logo | {"revisionEsperada": 1})
+        self.assertEqual(self.request(platform, 200, url_creada), created)
+        db.sql("""BEGIN;
+            UPDATE pacc.configuracion SET vigente=false WHERE tenant_id=202 AND vigente;
+            INSERT INTO pacc.configuracion(tenant_id,revision,ejercicio_id,parametros)
+            VALUES (202,2,2001,'{"activo":true,"valor":4,"lista":[1,2]}');
+            COMMIT;""")
+        legacy = self.request(platform, 200, other)
+        self.assertEqual(legacy["parametros"], {"activo": True, "valor": 4, "lista": [1, 2]})
+        self.assertIn(legacy, self.request(platform, 200))
         self.request(admin, 404, ROUTE + "/" + str(created["tenantId"]))
 
         edit = payload | {"codigo": "A", "dominio": "otro.example.invalid", "revisionEsperada": 1}
