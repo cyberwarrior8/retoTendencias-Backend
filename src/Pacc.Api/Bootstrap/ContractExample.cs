@@ -76,6 +76,7 @@ internal static class ContractExample
                     }];
                 }
                 EjemplosCatalogo.Aplicar(doc);
+                EjemplosCabecera.Aplicar(doc);
                 var get = doc.Paths[ContractEndpoints.Path].Operations![HttpMethod.Get];
                 get.Security = [new OpenApiSecurityRequirement
                 {

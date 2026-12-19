@@ -43,6 +43,8 @@ internal static class Persistencia
         builder.Services.AddScoped<AdministrarOrganizacion>();
         builder.Services.AddScoped<IPeriodos, Periodos>();
         builder.Services.AddScoped<AdministrarPeriodos>();
+        builder.Services.AddScoped<ICabeceras, Cabeceras>();
+        builder.Services.AddScoped<AdministrarCabeceras>();
         builder.Services.AddScoped<ICatalogo, Catalogo>();
         builder.Services.AddScoped<IImportadorCatalogo, ImportadorCatalogo>();
         builder.Services.AddScoped<AdministrarCatalogo>();
