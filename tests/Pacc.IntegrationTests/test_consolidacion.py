@@ -13,7 +13,7 @@ from test_lineas import PAPER
 
 class Consolidacion(EscenarioConsolidacion):
     def test_corte(self):
-        self.ejecutar("027_consolidacion", self.check_flow)
+        self.ejecutar("027_consolidacion", self.check_flow, ("030_publicacion",))
 
     def check_flow(self, db):
         data = self.nueva(motivo="📦" * 501)

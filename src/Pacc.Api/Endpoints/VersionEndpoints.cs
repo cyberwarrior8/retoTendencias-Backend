@@ -40,6 +40,32 @@ internal static class VersionEndpoints
             .WithName("ConsultarRecuperacionPlan")
             .WithSummary("Recuperar por UUID el contenido de la candidata creada por el propio administrador")
             .Respuestas();
+        grupo.MapGet("/publicada", (long id, HttpContext http, DecidirVersion servicio, CancellationToken ct) =>
+            servicio.VigenteAsync(http.Sesion(), id, ct))
+            .WithName("ConsultarPublicacionPlan")
+            .WithSummary("Consultar la publicación interna vigente del periodo, con su versión y su corte")
+            .WithDescription("Devuelve 404 si aún no se publicó. El versionId enlaza el contenido y los orígenes sellados.")
+            .Respuestas();
+        var acciones = grupo.MapGroup("/{versionId:long}/acciones");
+        acciones.MapPost("", (long id, long versionId, AccionVersion datos, HttpContext http,
+            DecidirVersion servicio, CancellationToken ct) =>
+            servicio.EjecutarAsync(http.Sesion(), id, versionId, datos, ct))
+            .WithName("DecidirVersionPlan")
+            .WithSummary("AprobarVersion o Publicar la última versión del periodo como autoridad institucional")
+            .WithDescription("AprobarVersion requiere revisión 1 y planes.aprobar. Publicar requiere revisión 2, " +
+                "planes.publicar y canal interno habilitado. UUID por decisión y comentario opcional. Sin envío externo.")
+            .Respuestas();
+        acciones.MapGet("", (long id, long versionId, HttpContext http, DecidirVersion servicio, CancellationToken ct) =>
+            servicio.HistorialAsync(http.Sesion(), id, versionId, ct))
+            .WithName("ListarDecisionesVersion")
+            .WithSummary("Consultar las decisiones de autoridad por orden de revisión con planes.consultar")
+            .Respuestas();
+        acciones.MapGet("/{referencia:guid}", (long id, long versionId, Guid referencia, HttpContext http,
+            DecidirVersion servicio, CancellationToken ct) =>
+            servicio.ReciboAsync(http.Sesion(), id, versionId, referencia, ct))
+            .WithName("ConsultarDecisionVersion")
+            .WithSummary("Recuperar el recibo propio con el permiso de la acción original")
+            .Respuestas();
     }
 
     private static void Respuestas(this RouteHandlerBuilder ruta)

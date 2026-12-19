@@ -11,6 +11,7 @@ using Pacc.Application.Catalog.Ports;
 using Pacc.Application.Identity.Commands;
 using Pacc.Application.Identity.Ports;
 using Pacc.Application.Planning.Commands;
+using Pacc.Application.Planning.Contracts;
 using Pacc.Application.Planning.Ports;
 using Pacc.Infrastructure.Catalog;
 using Pacc.Infrastructure.Persistence;
@@ -55,6 +56,10 @@ internal static class Persistencia
         builder.Services.AddScoped<ConsolidarPlan>();
         builder.Services.AddScoped<IVersiones, Versiones>();
         builder.Services.AddScoped<GestionarVersiones>();
+        builder.Services.AddSingleton(new CanalPublicacion(
+            config.GetValue("Planes:PublicacionInterna", builder.Environment.IsDevelopment())));
+        builder.Services.AddScoped<IPublicaciones, Publicaciones>();
+        builder.Services.AddScoped<DecidirVersion>();
         builder.Services.AddScoped<ICabeceras, Cabeceras>();
         builder.Services.AddScoped<AdministrarCabeceras>();
         builder.Services.AddScoped<ILineas, Lineas>();
