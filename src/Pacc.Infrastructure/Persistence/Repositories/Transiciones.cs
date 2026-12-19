@@ -43,6 +43,8 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                 {
                     "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
                         "La acción requiere un periodo abierto y dentro de sus fechas."),
+                    "PT006" => new FalloOperacion(409, "RESERVA_EXISTENTE", "accion",
+                        "Presupuesto debe conciliar la reserva antes de continuar."),
                     "PT005" => new FalloOperacion(422, "MOTIVO_REQUERIDO", "motivo",
                         "Explique la respuesta cuando no haya cambiado los datos."),
                     "PT001" => new FalloOperacion(409, "TRANSICION_NO_DISPONIBLE", "accion",
@@ -73,20 +75,31 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             SELECT t.requerimiento_id,t.revision,v.estado,t.referencia,t.accion,t.monto,e.moneda,v.instante
             FROM pacc.transicion_requerimiento t
             JOIN pacc.revision_requerimiento v USING (tenant_id,ejercicio_id,requerimiento_id,revision)
-            JOIN pacc.requerimiento r USING (tenant_id,ejercicio_id,requerimiento_id)
-            JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
+            JOIN pacc.revision_requerimiento previa
+              ON (previa.tenant_id,previa.ejercicio_id,previa.requerimiento_id,previa.revision)
+               = (v.tenant_id,v.ejercicio_id,v.requerimiento_id,v.revision-1)
+            JOIN pacc.requerimiento r ON (r.tenant_id,r.ejercicio_id,r.requerimiento_id)
+                = (v.tenant_id,v.ejercicio_id,v.requerimiento_id)
+            JOIN pacc.ejercicio e ON (e.tenant_id,e.ejercicio_id)=(v.tenant_id,v.ejercicio_id)
             WHERE t.tenant_id=$1 AND t.sujeto=$2 AND t.referencia=$3 AND t.requerimiento_id=$4
               AND pacc.sujeto_unico(t.tenant_id,t.sujeto)
               AND ($5 IS NULL OR r.departamento_id=$5)
-              AND ($6 OR t.accion<>'AprobarArea')
-              AND (NOT $6 OR pacc.dirige_area(r.tenant_id,r.departamento_id,v.area_id,$2))
+              AND CASE
+                  WHEN t.accion IN ('Observar','Rechazar','AprobarArea') AND previa.estado='en_revision'
+                      THEN $6='director' AND $7 AND pacc.dirige_area(r.tenant_id,r.departamento_id,v.area_id,$2)
+                  WHEN t.accion IN ('Observar','Rechazar') AND previa.estado='aprobado_area'
+                      THEN $6='presupuesto' AND $7 AND $5 IS NULL
+                  WHEN t.accion IN ('EnviarRevision','Corregir')
+                      THEN $6='planificador' AND $5 IS NOT NULL
+                  ELSE false END
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.TenantId);
         cmd.Parameters.AddWithValue(actor.Sujeto);
         cmd.Parameters.AddWithValue(referencia);
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue(actor.Rol == "director");
+        cmd.Parameters.AddWithValue(actor.Rol);
+        cmd.Parameters.AddWithValue(actor.Permisos.Contains("aprobaciones.consultar"));
         await using var row = await cmd.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct))
             throw new FalloOperacion(404);

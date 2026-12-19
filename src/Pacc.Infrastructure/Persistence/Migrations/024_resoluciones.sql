@@ -89,7 +89,8 @@ BEGIN
     END IF;
     INSERT INTO pacc.revision_requerimiento(tenant_id,ejercicio_id,requerimiento_id,revision,estado,numero_lineas,
         proyecto_id,fuente_id,area_id,responsable_id,sujeto)
-    VALUES (institucion,ejercicio,cabecera.requerimiento_id,coalesce(anterior.revision,0)+1,coalesce(anterior.estado,'borrador'),
+    VALUES (institucion,ejercicio,cabecera.requerimiento_id,coalesce(anterior.revision,0)+1,
+        CASE WHEN anterior.estado='corregido' THEN 'observado' ELSE coalesce(anterior.estado,'borrador') END,
         coalesce(anterior.numero_lineas,0),proyecto,fuente,area,responsable,operador)
     RETURNING * INTO guardada;
     IF anterior.numero_lineas>0 THEN
@@ -213,7 +214,8 @@ BEGIN
     WHERE tenant_id=institucion AND ejercicio_id=cabecera.ejercicio_id AND requerimiento_id=objetivo AND revision=esperada;
     INSERT INTO pacc.revision_requerimiento(tenant_id,ejercicio_id,requerimiento_id,revision,estado,numero_lineas,
         proyecto_id,fuente_id,area_id,responsable_id,sujeto)
-    VALUES (institucion,cabecera.ejercicio_id,objetivo,esperada+1,anterior.estado,cardinality(claves),
+    VALUES (institucion,cabecera.ejercicio_id,objetivo,esperada+1,
+        CASE WHEN anterior.estado='corregido' THEN 'observado' ELSE anterior.estado END,cardinality(claves),
         anterior.proyecto_id,anterior.fuente_id,anterior.area_id,anterior.responsable_id,operador)
     RETURNING * INTO guardada;
 
@@ -300,6 +302,20 @@ BEGIN
         RAISE EXCEPTION 'Transición no disponible' USING ERRCODE='PT001';
     END IF;
     PERFORM pacc.exigir_periodo_abierto(institucion,r.ejercicio_id,r.periodo_id);
+    -- En particular, no cerrar ni devolver expedientes con una reserva histórica
+    -- sin resolver. Solo una decisión institucional puede habilitar su liberación.
+    IF EXISTS (SELECT FROM pacc.operacion_presupuestaria o WHERE o.tenant_id=institucion
+        AND o.ejercicio_id=r.ejercicio_id AND o.requerimiento_id=objetivo) THEN
+        RAISE EXCEPTION 'Reserva pendiente de conciliación' USING ERRCODE='PT006';
+    END IF;
+    -- La revisión histórica puede referirse a un usuario trasladado desde el envío.
+    IF v.responsable_id IS NOT NULL THEN
+        PERFORM FROM pacc.usuario u WHERE u.tenant_id=institucion AND u.usuario_id=v.responsable_id
+            AND u.departamento_id=r.departamento_id FOR SHARE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Responsable trasladado' USING ERRCODE='PH002',COLUMN='responsableId';
+        END IF;
+    END IF;
     IF actuar='Corregir' THEN
         SELECT h.* INTO observada FROM pacc.transicion_requerimiento t
         JOIN pacc.revision_requerimiento h USING (tenant_id,ejercicio_id,requerimiento_id,revision)
