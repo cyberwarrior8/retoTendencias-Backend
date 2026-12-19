@@ -9,7 +9,8 @@ public sealed record Periodo(long PeriodoId, long TenantId, long EjercicioId, in
     bool EnPlazo, bool AdmiteCaptura, string[] Acciones);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record NuevoPeriodo(long EjercicioId, DateOnly Desde, DateOnly Hasta);
+public sealed record NuevoPeriodo(long EjercicioId, [property: JsonRequired] DateOnly Desde,
+    [property: JsonRequired] DateOnly Hasta);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CambioPeriodo(string Accion, long RevisionEsperada);
