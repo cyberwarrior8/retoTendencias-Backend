@@ -129,7 +129,7 @@ BEGIN
     END IF;
 
     -- Resolver el ámbito con la misma regla de la consulta previa de DB-03-02.
-    SELECT array_agg(a.techo_id), min(a.nivel) FILTER (WHERE a.techo_id IS NULL)
+    SELECT array_agg(a.techo_id ORDER BY a.techo_id), min(a.nivel) FILTER (WHERE a.techo_id IS NULL)
     INTO techos, faltante FROM pacc.techos_aplicables(
         p_tenant, p_ejercicio, p_moneda, p_departamento, p_proyecto, p_fuente) a;
     IF techos IS NULL THEN
@@ -151,6 +151,16 @@ BEGIN
             RAISE EXCEPTION 'PRESUPUESTO_INSUFICIENTE' USING ERRCODE = 'P9001', DETAIL = limite.nivel;
         END IF;
     END LOOP;
+
+    -- Durante la espera pudo aparecer el límite general de un proyecto con fuente.
+    -- Una nueva sentencia ve el conjunto confirmado al adquirir los bloqueos.
+    IF techos IS DISTINCT FROM (
+        SELECT array_agg(a.techo_id ORDER BY a.techo_id)
+        FROM pacc.techos_aplicables(
+            p_tenant, p_ejercicio, p_moneda, p_departamento, p_proyecto, p_fuente) a
+    ) THEN
+        RAISE EXCEPTION 'Cambió el conjunto de techos aplicables' USING ERRCODE = '40001';
+    END IF;
 
     WITH cargados AS (
         UPDATE pacc.techo SET reservado=reservado + p_monto
