@@ -68,7 +68,9 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             JOIN pacc.requerimiento r USING (tenant_id,ejercicio_id,requerimiento_id)
             JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
             WHERE t.tenant_id=$1 AND t.sujeto=$2 AND t.referencia=$3 AND t.requerimiento_id=$4
+              AND pacc.sujeto_unico(t.tenant_id,t.sujeto)
               AND ($5 IS NULL OR r.departamento_id=$5)
+              AND ($6 OR t.accion<>'AprobarArea')
               AND (NOT $6 OR pacc.dirige_area(r.tenant_id,r.departamento_id,v.area_id,$2))
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.TenantId);
@@ -93,6 +95,7 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                 FROM pacc.requerimiento_actual r
                 JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
                 WHERE r.tenant_id=$1 AND r.estado=$4
+                  AND pacc.sujeto_unico(r.tenant_id,$6)
                   AND ($2 IS NULL OR r.departamento_id=$2) AND ($3 IS NULL OR r.periodo_id=$3)
                   AND (NOT $5 OR pacc.dirige_area(r.tenant_id,r.departamento_id,r.area_id,$6))
                 ORDER BY r.instante DESC,r.requerimiento_id
