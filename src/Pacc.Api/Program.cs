@@ -28,6 +28,7 @@ app.MapAvisos();
 app.MapCatalogo();
 app.MapPresupuesto();
 app.MapAuditoria();
+app.MapCompras();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

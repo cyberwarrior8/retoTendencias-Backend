@@ -41,8 +41,15 @@ class EscenarioBorrador(unittest.TestCase):
             folder = Path(tmp)
             migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
             series = (migration, *dependientes)
+            if {"027_consolidacion", "029_recuperacion"}.intersection(series) and "030_publicacion" not in series:
+                series += ("030_publicacion",)
+            if {"030_publicacion", "028_consulta_auditoria"}.intersection(series):
+                # Las claves foráneas de las compras apuntan a decisiones de publicación.
+                series += tuple(name for name in ("031_procesos",) if name not in series)
             for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
+            if "031_procesos" in series:
+                db.sql((ROOT / "tests/Fixtures/modalidades.sql").read_text(encoding="utf8"))
             db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))
             with keycloak(folder, passwords, lambda realm: self.configure(realm, passwords)) as issuer, \
                     sync_playwright() as playwright:
