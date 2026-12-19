@@ -25,7 +25,8 @@ CREATE TABLE pacc.insumo (
     tenant_id bigint NOT NULL REFERENCES pacc.institucion,
     codigo_insumo text NOT NULL CHECK (codigo_insumo ~ '^[A-Z0-9_-]{2,32}$'),
     revision bigint NOT NULL CHECK (revision > 0),
-    nombre_insumo text NOT NULL CHECK (length(btrim(nombre_insumo)) BETWEEN 3 AND 200
+    nombre_insumo text NOT NULL CHECK (length(nombre_insumo) <= 200
+        AND length(regexp_replace(nombre_insumo, '^[[:space:]]+|[[:space:]]+$', '', 'g')) >= 3
         AND nombre_insumo !~ '^[[:space:]]*[=+@-]'),
     descripcion_tecnica text CHECK (length(descripcion_tecnica) <= 500
         AND descripcion_tecnica !~ '^[[:space:]]*[=+@-]'),
