@@ -65,10 +65,16 @@ internal static class ContractExample
                     BearerFormat = "JWT",
                     Description = "Access token OIDC de la SPA. La membresía se comprueba en el servidor."
                 };
-                doc.Paths[Identidad.Path].Operations![HttpMethod.Get].Security = [new OpenApiSecurityRequirement
+                foreach (var operation in doc.Paths
+                    .Where(pair => pair.Key.StartsWith("/api/v1/", StringComparison.Ordinal) &&
+                                   pair.Key != ContractEndpoints.Path)
+                    .SelectMany(pair => pair.Value.Operations!.Values))
                 {
-                    [new OpenApiSecuritySchemeReference(Identidad.Scheme, doc)] = []
-                }];
+                    operation.Security = [new OpenApiSecurityRequirement
+                    {
+                        [new OpenApiSecuritySchemeReference(Identidad.Scheme, doc)] = []
+                    }];
+                }
                 var get = doc.Paths[ContractEndpoints.Path].Operations![HttpMethod.Get];
                 get.Security = [new OpenApiSecurityRequirement
                 {

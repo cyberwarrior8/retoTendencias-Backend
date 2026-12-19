@@ -29,12 +29,13 @@ def prepare():
             for key in keys:
                 file.write(f"{key}={secrets.token_hex(24)}\n")
     values = dict(line.split("=", 1) for line in ENV.read_text().splitlines())
-    if "ADMIN_A" not in values:
-        # Ampliar una copia existente conservando el proyecto y las claves de PostgreSQL.
-        values["ADMIN_A"] = secrets.token_hex(24)
-        prefix = "" if ENV.read_bytes().endswith(b"\n") else "\n"
-        with ENV.open("a") as file:
-            file.write(prefix + f"ADMIN_A={values['ADMIN_A']}\n")
+    for key in ("ADMIN_A", "PLATFORM"):
+        if key not in values:
+            # Conservar las claves del volumen anterior al añadir nuevas cuentas.
+            values[key] = secrets.token_hex(24)
+            prefix = "" if ENV.read_bytes().endswith(b"\n") else "\n"
+            with ENV.open("a") as file:
+                file.write(prefix + f"{key}={values[key]}\n")
     if any(not values.get(key) for key in keys):
         raise SystemExit("Configuración incompleta en .local/dev.env")
     (LOCAL / "pacc-realm.json").write_text(json.dumps(build_realm(values)))
@@ -47,6 +48,8 @@ def build_realm(values):
         ("202", "planificador-b", "B", "planificador", "USER_B"),
         ("301", "admin-a", "A", "administrador", "ADMIN_A"),
     ]
+    if "PLATFORM" in values:
+        accounts.append(("401", "plataforma", "Plataforma", "plataforma", "PLATFORM"))
     return {
         "realm": "pacc", "enabled": True, "sslRequired": "external",
         "clients": [{"clientId": "pacc-spa", "publicClient": True,
@@ -61,7 +64,7 @@ def build_realm(values):
                           "config": {"included.custom.audience": "pacc-api",
                                      "access.token.claim": "true", "id.token.claim": "false"}}
                      ]}],
-        "roles": {"realm": [{"name": "planificador"}, {"name": "administrador"}]},
+        "roles": {"realm": [{"name": "planificador"}, {"name": "administrador"}, {"name": "plataforma"}]},
         "users": [{"id": f"00000000-0000-4000-8000-000000000{suffix}",
                    "username": username, "enabled": True, "emailVerified": True,
                    "email": f"{username}@example.invalid",
@@ -132,6 +135,8 @@ def main():
     subprocess.run(COMPOSE + ["up", "-d", "--wait", "--build"],
                    env=os.environ | values, check=True)
     check_database()
+    from migrate import prepare_db
+    prepare_db(COMPOSE + ["exec", "-T", "postgres"])
     process = subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
                                 "--urls", BASE],
                                env=os.environ | {"PaccLocalPassword": values["PG_APP"],

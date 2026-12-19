@@ -22,9 +22,10 @@ public sealed class MembresiasJson(string? ruta) : IMembresias
 
             // Una cuenta tiene como máximo una institución activa en el ensayo.
             var members = directory.Miembros.Where(m => m?.Sujeto == sujeto).Take(2).ToArray();
-            if (members is not [var member] || member.TenantId <= 0 || member.DepartamentoId is <= 0 ||
+            if (members is not [var member] || member.DepartamentoId is <= 0 ||
                 string.IsNullOrWhiteSpace(member.Institucion) || string.IsNullOrWhiteSpace(member.Rol) ||
-                member.Permisos is null || member.Permisos.Any(string.IsNullOrWhiteSpace))
+                member.Permisos is null || member.Permisos.Any(string.IsNullOrWhiteSpace) ||
+                member.TenantId <= 0 && !member.EsPlataforma())
                 return null;
             return member;
         }

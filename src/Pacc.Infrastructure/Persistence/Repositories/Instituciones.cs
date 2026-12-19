@@ -1,0 +1,89 @@
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+using Pacc.Application;
+using Pacc.Application.Identity.Contracts;
+using Pacc.Application.Identity.Ports;
+
+namespace Pacc.Infrastructure.Persistence.Repositories;
+
+public sealed class Instituciones(BaseInstitucional db) : IInstituciones
+{
+    public Task<string?> NombreActivoAsync(long tenantId, CancellationToken ct) =>
+        db.EjecutarAsync(tenantId, async (conn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("""
+                SELECT i.nombre FROM pacc.institucion i
+                JOIN pacc.contexto c USING (tenant_id, dominio)
+                WHERE i.tenant_id=$1 AND i.activa
+                """, conn, tx);
+            cmd.Parameters.AddWithValue(tenantId);
+            return await cmd.ExecuteScalarAsync(token) as string;
+        }, ct);
+
+    public Task<Institucion[]> LeerAsync(SesionAutorizada actor, long? id, CancellationToken ct) =>
+        db.RegistroAsync(actor, (c, t, token) => Obtener(c, t, id, token), ct);
+
+    private static async Task<Institucion[]> Obtener(NpgsqlConnection conn, NpgsqlTransaction tx, long? id,
+        CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT * FROM pacc.instituciones_visibles($1)", conn, tx);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
+        await using var rows = await cmd.ExecuteReaderAsync(ct);
+        List<Institucion> result = [];
+        while (await rows.ReadAsync(ct))
+            result.Add(new Institucion(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), rows.GetString(3),
+                rows.GetBoolean(4), rows.GetInt64(5), rows.GetInt16(6), rows.GetString(7),
+                JsonSerializer.Deserialize<Dictionary<string, string>>(rows.GetString(8))!,
+                rows.IsDBNull(9) ? null : Convert.ToBase64String(rows.GetFieldValue<byte[]>(9)), rows.GetInt64(10)));
+        return result.ToArray();
+    }
+
+    public Task<Institucion> GuardarAsync(SesionAutorizada actor, long? id, DatosInstitucion datos, byte[]? logo,
+        CancellationToken ct) => Mutar(actor, id, id is null ? "alta" : "edicion", datos.RevisionEsperada,
+            new { datos.Codigo, datos.Nombre, datos.Dominio, datos.Anio, datos.Moneda, datos.Parametros }, logo, ct);
+
+    public Task<Institucion> CambiarEstadoAsync(SesionAutorizada actor, long id, EstadoInstitucion estado,
+        CancellationToken ct) => Mutar(actor, id, "estado", estado.RevisionEsperada, estado, null, ct);
+
+    private Task<Institucion> Mutar(SesionAutorizada actor, long? id, string accion, long? revision, object datos,
+        byte[]? logo, CancellationToken ct) => db.RegistroAsync(actor, async (conn, tx, token) =>
+    {
+        // Tras la baja el administrador institucional pierde de inmediato su permiso de lectura.
+        var cierrePropio = datos is EstadoInstitucion { Activa: false } && !actor.EsPlataforma();
+        var previa = cierrePropio ? (await Obtener(conn, tx, id, token)).SingleOrDefault() : null;
+        if (previa is not null && previa.Revision != revision)
+            throw new FalloOperacion(409);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT pacc.gestionar_institucion($1,$2,$3,$4,$5,$6)", conn, tx);
+        cmd.Parameters.AddWithValue(accion);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(actor.Sujeto);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)revision ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Jsonb, JsonSerializer.Serialize(datos, JsonSerializerOptions.Web));
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Bytea, (object?)logo ?? DBNull.Value);
+        try
+        {
+            var saved = (long)(await cmd.ExecuteScalarAsync(token))!;
+            if (previa is not null)
+                return previa with { Activa = false, Revision = previa.Revision + 1 };
+            return (await Obtener(conn, tx, saved, token)).Single();
+        }
+        catch (PostgresException error)
+        {
+            throw error.SqlState switch
+            {
+                "23505" when error.ConstraintName == "institucion_dominio_key" =>
+                    new FalloOperacion(409, "DOMINIO_OCUPADO", "dominio", "El dominio ya está registrado."),
+                "23505" when error.ConstraintName == "institucion_codigo_key" =>
+                    new FalloOperacion(409, "CODIGO_OCUPADO", "codigo", "El código ya está registrado."),
+                "PI001" => new FalloOperacion(409),
+                "PI002" => new FalloOperacion(409, "ESTADO_SIN_CAMBIO", "activa", "El estado ya está aplicado."),
+                "PI003" => new FalloOperacion(422, "CODIGO_INMUTABLE", "codigo", "Conserve el código original."),
+                "PI004" => new FalloOperacion(409, "EJERCICIO_INCOMPATIBLE", "moneda", "Conserve la moneda del ejercicio."),
+                "P0002" => new FalloOperacion(404),
+                _ => error
+            };
+        }
+    }, ct);
+}

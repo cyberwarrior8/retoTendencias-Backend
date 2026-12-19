@@ -10,5 +10,6 @@
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <PackageVersion Include="FluentValidation" Version="12.1.1" />
+    <PackageVersion Include="StbImageSharp" Version="2.30.15" />
   </ItemGroup>
 </Project>

@@ -3,5 +3,6 @@
     <ProjectReference Include="../Pacc.Domain/Pacc.Domain.csproj" />
     <ProjectReference Include="../Pacc.SharedKernel/Pacc.SharedKernel.csproj" />
     <PackageReference Include="FluentValidation" />
+    <PackageReference Include="StbImageSharp" />
   </ItemGroup>
 </Project>

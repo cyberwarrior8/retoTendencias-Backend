@@ -3,6 +3,7 @@ using Pacc.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddLocalHealth();
+builder.AddPersistencia();
 builder.AddIdentidad();
 if (builder.Environment.IsDevelopment())
     builder.AddContractExample();
@@ -14,6 +15,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapLocalHealth();
 app.MapSesion();
+app.MapInstituciones();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

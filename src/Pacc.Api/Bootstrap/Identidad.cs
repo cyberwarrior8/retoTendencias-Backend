@@ -101,6 +101,7 @@ internal static class Identidad
           .WithSummary("Consultar la membresía y los permisos efectivos de la sesión")
           .Produces<SesionAutorizada>()
           .Produces<ApiProblem>(401, "application/problem+json")
-          .Produces<ApiProblem>(403, "application/problem+json");
+          .Produces<ApiProblem>(403, "application/problem+json")
+          .Produces<ApiProblem>(503, "application/problem+json");
     }
 }

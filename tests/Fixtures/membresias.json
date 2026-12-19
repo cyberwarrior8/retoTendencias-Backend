@@ -39,6 +39,19 @@
         "organizacion.administrar",
         "periodos.administrar"
       ]
+    },
+    {
+      "sujeto": "00000000-0000-4000-8000-000000000401",
+      "tenantId": 0,
+      "institucion": "Plataforma PACC",
+      "rol": "plataforma",
+      "departamentoId": null,
+      "permisos": [
+        "sesion.consultar",
+        "instituciones.consultar",
+        "instituciones.administrar",
+        "instituciones.plataforma"
+      ]
     }
   ]
 }

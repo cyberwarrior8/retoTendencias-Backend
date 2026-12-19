@@ -6,7 +6,8 @@ namespace Pacc.Api.Auth;
 
 internal sealed class RequiereSesion : IAuthorizationRequirement { }
 
-internal sealed class VerificarSesion(IMembresias membresias) : AuthorizationHandler<RequiereSesion>
+internal sealed class VerificarSesion(IMembresias membresias, IInstituciones instituciones)
+    : AuthorizationHandler<RequiereSesion>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, RequiereSesion requirement)
     {
@@ -18,6 +19,13 @@ internal sealed class VerificarSesion(IMembresias membresias) : AuthorizationHan
         var session = await membresias.ConsultarAsync(issuer, subject, http.RequestAborted);
         if (session is null || !session.Permisos.Contains("sesion.consultar", StringComparer.Ordinal))
             return;
+        if (!session.EsPlataforma())
+        {
+            var nombre = await instituciones.NombreActivoAsync(session.TenantId, http.RequestAborted);
+            if (nombre is null)
+                return;
+            session = session with { Institucion = nombre };
+        }
         http.Items[typeof(SesionAutorizada)] = session;
         context.Succeed(requirement);
     }
