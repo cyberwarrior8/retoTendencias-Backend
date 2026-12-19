@@ -1,15 +1,16 @@
 using Pacc.Application.Identity.Contracts;
 using Pacc.Application.Planning.Contracts;
 using Pacc.Application.Planning.Ports;
+using static Pacc.Application.Planning.Commands.AccesoBorrador;
 
 namespace Pacc.Application.Planning.Commands;
 
-public sealed class AdministrarCabeceras(ICabeceras repo)
+internal static class AccesoBorrador
 {
-    private static void ExigirLectura(SesionAutorizada actor) =>
+    internal static void ExigirLectura(SesionAutorizada actor) =>
         actor.Exigir("requerimientos.consultar", actor.TenantId, actor.DepartamentoId);
 
-    private static long ExigirEdicion(SesionAutorizada actor)
+    internal static long ExigirEdicion(SesionAutorizada actor)
     {
         ExigirLectura(actor);
         actor.Exigir("requerimientos.editar", actor.TenantId, actor.DepartamentoId);
@@ -17,7 +18,10 @@ public sealed class AdministrarCabeceras(ICabeceras repo)
             throw new FalloOperacion(403);
         return actor.DepartamentoId.Value;
     }
+}
 
+public sealed class AdministrarCabeceras(ICabeceras repo)
+{
     public Task<OpcionesCabecera> OpcionesAsync(SesionAutorizada actor, CancellationToken ct) =>
         repo.OpcionesAsync(actor.TenantId, ExigirEdicion(actor), ct);
 

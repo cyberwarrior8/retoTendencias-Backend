@@ -35,5 +35,29 @@ internal static class EjemplosCabecera
             alta with { Revision = 2, ProyectoId = 1, FuenteId = 1, AreaId = 15, ResponsableId = 1 }, json);
         editar.Responses["409"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(
             ApiProblem.Create(409, "ejemplo", new Dictionary<string, string[]> { ["revisionEsperada"] = ["Consulte la revisión vigente."] }), json);
+        Lineas(doc, id);
+    }
+
+    private static void Lineas(OpenApiDocument doc, string id)
+    {
+        var ruta = doc.Paths[CabeceraEndpoints.Path + "/{id}/lineas"].Operations!;
+        var entrada = new GuardarLineas(2, Guid.Parse("cbb04d9a-81fd-4556-ab65-292612c15459"),
+            [new DatosLinea("Papelería", "INS-0001", 1, "10.01", "0.5", "1.5", "0", "0", DescripcionTecnica: "Resma")]);
+        var salida = new DetalleBorrador(id, 3, "borrador", "DOP", "20.03",
+            [new LineaBorrador(Guid.Parse("b98f7713-1f1f-4de9-8579-be795a54d3ff"), "Papelería", "INS-0001", 1,
+                "Resma de papel", "Resma", "14111507", "211101", "RES", "10.01", "0.5000", "1.5000",
+                "0.0000", "0.0000", "5.01", "15.02", "0.00", "0.00", "20.03")]);
+        foreach (var operacion in ruta.Values)
+        {
+            operacion.Parameters!.OfType<OpenApiParameter>().Single().Example = id;
+            operacion.Responses!["200"].Content!.Values.Single().Example =
+                JsonSerializer.SerializeToNode(salida, JsonSerializerOptions.Web);
+        }
+        var guardar = ruta[HttpMethod.Put];
+        guardar.RequestBody!.Content!["application/json"].Example = JsonSerializer.SerializeToNode(entrada, JsonSerializerOptions.Web);
+        const string mensaje = "El insumo cambió. Actualice la selección y confirme sus atributos.";
+        guardar.Responses!["409"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(
+            new ApiProblem(409, "INSUMO_ACTUALIZADO", mensaje, "ejemplo",
+                new Dictionary<string, string[]> { ["lineas[0].revisionInsumo"] = [mensaje] }), JsonSerializerOptions.Web);
     }
 }

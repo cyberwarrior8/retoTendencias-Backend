@@ -11,6 +11,22 @@ internal static class CabeceraEndpoints
     internal static void MapCabeceras(this WebApplication app)
     {
         var group = app.MapGroup(Path).RequireAuthorization().WithTags("Requerimientos");
+        group.MapGet("/{id}/lineas", (string id, HttpContext http, AdministrarLineas servicio, CancellationToken ct) =>
+            servicio.ConsultarAsync(http.Sesion(), id, null, ct))
+            .WithName("ConsultarLineas").WithSummary("Consultar el detalle de la última revisión del borrador").Respuestas();
+        group.MapGet("/{id}/lineas/operaciones/{referencia:guid}", (string id, Guid referencia, HttpContext http,
+            AdministrarLineas servicio, CancellationToken ct) =>
+            servicio.ConsultarAsync(http.Sesion(), id, referencia, ct))
+            .WithName("RecuperarLineas").WithSummary("Recuperar el detalle confirmado por el mismo sujeto").Respuestas();
+        group.MapPut("/{id}/lineas", (string id, GuardarLineas datos, HttpContext http,
+            AdministrarLineas servicio, CancellationToken ct) =>
+            servicio.GuardarAsync(http.Sesion(), id, datos, ct))
+            .WithName("GuardarLineas").WithSummary("Reemplazar las líneas de un borrador con una nueva revisión")
+            .WithDescription("Incluir todas las líneas. Omitir lineaId solo en altas. Una lista vacía retira todas. " +
+                "Precio y cantidades son texto decimal con máximo dos y cuatro posiciones respectivamente. " +
+                "La revisión de insumo debe corresponder a la vigente hoy en Santo Domingo.")
+            .Respuestas();
+
         group.MapGet("/opciones", (HttpContext http, AdministrarCabeceras servicio, CancellationToken ct) =>
             servicio.OpcionesAsync(http.Sesion(), ct))
             .WithName("OpcionesCabecera").WithSummary("Obtener periodos abiertos y referencias del planificador").Respuestas();
