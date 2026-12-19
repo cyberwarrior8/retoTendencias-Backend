@@ -24,6 +24,8 @@ internal static class Persistencia
             connection.Password = config["PaccLocalPassword"];
         }
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection.ConnectionString));
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton<IOrigenSolicitud, OrigenSolicitud>();
         builder.Services.AddSingleton<BaseInstitucional>();
         builder.Services.AddScoped<IInstituciones, Instituciones>();
         builder.Services.AddScoped<AdministrarInstituciones>();
