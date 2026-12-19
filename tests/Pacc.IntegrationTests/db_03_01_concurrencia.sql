@@ -10,8 +10,12 @@ COMMIT;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL ROLE pacc_app;
 SELECT pacc.fijar_contexto(101);
+SET LOCAL pacc.ip='127.0.0.1';
+SET LOCAL pacc.correlacion='db-03-01_concurrencia';
+SET LOCAL pacc.sujeto='presupuesto-a';
 SELECT proyecto_id FROM pacc.proyecto WHERE codigo='PR-CONC' AND activo;
-\! psql -X -U pacc_app -v ON_ERROR_STOP=1 -c "BEGIN; SELECT pacc.fijar_contexto(101); UPDATE pacc.proyecto SET activo=false WHERE codigo='PR-CONC'; COMMIT;"
+\setenv PGDATABASE :DBNAME
+\! psql -X -U pacc_app -v ON_ERROR_STOP=1 -c "BEGIN; SELECT pacc.fijar_contexto(101); SET LOCAL pacc.ip='127.0.0.1'; SET LOCAL pacc.sujeto='presupuesto-a'; SET LOCAL pacc.correlacion='cierre'; UPDATE pacc.proyecto SET activo=false WHERE codigo='PR-CONC'; COMMIT;"
 DO $$
 BEGIN
     BEGIN

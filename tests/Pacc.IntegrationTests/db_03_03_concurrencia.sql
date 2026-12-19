@@ -35,6 +35,8 @@ DO $$
 DECLARE
     conexion text := 'dbname=' || current_database() || ' user=pacc_app';
     contexto text := 'BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout=''15s'';
+        SET LOCAL pacc.ip=''127.0.0.1''; SET LOCAL pacc.sujeto=''presupuesto-a'';
+        SET LOCAL pacc.correlacion=''db-03-03-concurrencia'';
         DO $ctx$ BEGIN PERFORM pacc.fijar_contexto(101); END $ctx$';
     consulta text := $sql$
         SELECT pacc.reservar_presupuesto(101,1001,'DOP',11,proyecto_id,NULL,%L,2,60,%L,'presupuesto-a')

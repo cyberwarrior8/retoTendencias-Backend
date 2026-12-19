@@ -14,6 +14,9 @@ BEGIN
     END;
 END $$;
 SELECT pacc.fijar_contexto(101);
+SET LOCAL pacc.ip='127.0.0.1';
+SET LOCAL pacc.correlacion='db-03-03';
+SET LOCAL pacc.sujeto='presupuesto-a';
 DO $$
 DECLARE
     proyecto bigint;
