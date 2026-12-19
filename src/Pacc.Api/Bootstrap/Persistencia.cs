@@ -48,6 +48,8 @@ internal static class Persistencia
         builder.Services.AddScoped<DecidirRequerimiento>();
         builder.Services.AddScoped<IProcesos, Procesos>();
         builder.Services.AddScoped<GestionarProcesos>();
+        builder.Services.AddScoped<IEjecucion, Ejecucion>();
+        builder.Services.AddScoped<GestionarEjecucion>();
         builder.Services.AddScoped<ISeguimiento, Seguimiento>();
         builder.Services.AddScoped<ConsultarSeguimiento>();
         builder.Services.AddScoped<IPresupuesto, Presupuesto>();

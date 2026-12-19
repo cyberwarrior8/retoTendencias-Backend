@@ -38,7 +38,18 @@ internal static class CompraEndpoints
         var solicitud = rutas.MapGet("/solicitudes/{id:long}", (long id, HttpContext http, GestionarProcesos servicio, CancellationToken ct) =>
             servicio.SolicitudAsync(http.Sesion(), id, ct)).WithName("ConsultarSolicitudCompra")
             .WithSummary("Consultar solicitud, expediente, modalidad y línea de origen");
-        foreach (var ruta in new[] { modalidades, lineas, iniciar, proceso, recibo, lista, generar, solicitud })
+        const string movimientos = "/solicitudes/{id:long}/ejecucion";
+        var historial = rutas.MapGet(movimientos, (long id, HttpContext http, GestionarEjecucion servicio, CancellationToken ct) =>
+            servicio.ConsultarAsync(http.Sesion(), id, ct)).WithName("ConsultarEjecucionCompra")
+            .WithSummary("Consultar la cadena de ejecución de una solicitud y su línea publicada");
+        var registrar = rutas.MapPost(movimientos,
+            (long id, RegistrarEjecucion datos, HttpContext http, GestionarEjecucion servicio, CancellationToken ct) =>
+                servicio.RegistrarAsync(http.Sesion(), id, datos, ct)).WithName("RegistrarEjecucionCompra")
+            .WithSummary("Registrar una orden o un contrato en el expediente")
+            .WithDescription("Para una orden, omita origenId. Para un contrato, indique el registro de la orden. " +
+                "Número único por institución y tipo. Importe con dos decimales, cantidad con hasta cuatro y fecha del ejercicio. " +
+                "Reutilice el mismo UUID y cuerpo si se pierde la respuesta.");
+        foreach (var ruta in new[] { modalidades, lineas, iniciar, proceso, recibo, lista, generar, solicitud, historial, registrar })
             foreach (var estado in new[] { 400, 401, 403, 404, 409, 422, 500, 503 })
                 ruta.Produces<ApiProblem>(estado, "application/problem+json");
     }
