@@ -1,10 +1,12 @@
 """MinIO efímero con el versionado y los dos prefijos privados de INF-02-01."""
 from contextlib import contextmanager
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import secrets
 import subprocess
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request
 from uuid import UUID
@@ -13,7 +15,7 @@ from escenario_compras import COMPRAS, EscenarioCompras, compra
 from test_avisos import wait_for
 from test_cabeceras import operation
 from test_envio import CONTEXT
-from test_oidc import ROOT, dev
+from test_oidc import ROOT, dev, server
 
 
 def intencion(contenido, revision=0, nombre="Acta.txt", **opciones):
@@ -72,9 +74,26 @@ class AlmacenTemporal:
             self.stop()
 
 
+class Respuesta404(BaseHTTPRequestHandler):
+    """Pasarela de prueba sin registros ni acceso al almacén."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        code = self.server.error_code
+        body = f"<Error><Code>{code}</Code><Message>Prueba</Message></Error>".encode() if code else b""
+        self.send_response(404)
+        self.send_header("Content-Type", "application/xml" if code else "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
 class EscenarioDocumentos(EscenarioCompras):
     def prepare(self, db, issuer):
         super().prepare(db, issuer)
+        self.issuer = issuer
         self.assertIn("compras.adjuntar", self.grants["compras"])
         db.sql(CONTEXT.replace("'101'", "'202'") + """
             SELECT pacc.asignar_permisos(202,usuario_id,'admin-b',revision,'compras',
@@ -84,6 +103,24 @@ class EscenarioDocumentos(EscenarioCompras):
         self.purchase = self.iniciar(compra(self.oficina(self.lineas())))
         self.folder = f"/api/v1/expedientes/{self.purchase['expedienteId']}"
         self.documents = self.folder + "/documentos"
+
+    @contextmanager
+    def pasarela_404(self, db):
+        with ThreadingHTTPServer(("127.0.0.1", 0), Respuesta404) as gateway:
+            worker = Thread(target=gateway.serve_forever)
+            worker.start()
+            base = self.base
+            try:
+                config = {"Oidc__Issuer": self.issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+                          "ConnectionStrings__Pacc": db.connection_string, "NO_PROXY": "localhost,127.0.0.1",
+                          "Objetos__Endpoint": f"http://127.0.0.1:{gateway.server_port}",
+                          "Objetos__Claves__101": secrets.token_hex(24)}
+                with server("Development", config) as self.base:
+                    yield gateway
+            finally:
+                self.base = base
+                gateway.shutdown()
+                worker.join()
 
     def register(self, document, data, status=200, actor=COMPRAS):
         return self.request(actor, status, f"{self.documents}/{document}/cargas", "POST", data)

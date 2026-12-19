@@ -1,3 +1,4 @@
+using System.Globalization;
 using Npgsql;
 using NpgsqlTypes;
 using Pacc.Application;
@@ -41,15 +42,17 @@ public sealed class Documentos(BaseInstitucional db) : IDocumentos
     public Task Abrir(SesionAutorizada actor, long expediente, Guid documento, RegistrarCarga carga, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
-            await using var cmd = Comando("SELECT pacc.abrir_carga($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", cn, tx, actor, expediente);
+            await using var cmd = Comando("SELECT pacc.abrir_carga($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11::date)",
+                cn, tx, actor, expediente);
             cmd.Parameters.AddWithValue(documento);
             cmd.Parameters.AddWithValue(carga.ReferenciaOperacion);
             cmd.Parameters.AddWithValue(carga.RevisionEsperada);
             cmd.Parameters.AddWithValue(carga.Nombre);
             cmd.Parameters.AddWithValue(carga.Longitud);
             cmd.Parameters.AddWithValue(carga.Sha256);
-            cmd.Parameters.AddWithValue(NpgsqlDbType.Date, (object?)carga.VigenteDesde ?? DBNull.Value);
-            cmd.Parameters.AddWithValue(NpgsqlDbType.Date, (object?)carga.VigenteHasta ?? DBNull.Value);
+            // Npgsql interpreta DateOnly.MinValue y MaxValue como infinitos al enlazar parámetros date.
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)carga.VigenteDesde?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)carga.VigenteHasta?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
             await Ejecutar(cmd, token);
             return true;
         }, ct);
