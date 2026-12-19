@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import tempfile
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -25,6 +26,51 @@ def operation(data, **patch):
 
 class EscenarioBorrador(unittest.TestCase):
     request = test_periodos.Periodos.request
+
+    def cerrar_durante_edicion(self, db, pid, edit, pending):
+        # ESC-014. Retener el cierre después del UPDATE hasta que PostgreSQL
+        # confirme que la otra petición espera por esta misma transacción.
+        db.sql("""
+            CREATE FUNCTION pacc.esperar_captura_ensayo() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE limite timestamptz := clock_timestamp() + interval '7 seconds';
+            BEGIN
+                PERFORM pg_advisory_xact_lock(1401, 301);
+                WHILE NOT EXISTS (
+                    SELECT FROM pg_stat_activity
+                    WHERE datname=current_database() AND usename='pacc_app'
+                      AND pg_backend_pid()=ANY(pg_blocking_pids(pid))
+                ) LOOP
+                    IF clock_timestamp() >= limite THEN
+                        RAISE EXCEPTION 'La edición no esperó al cierre';
+                    END IF;
+                    PERFORM pg_stat_clear_snapshot();
+                    PERFORM pg_sleep(0.02);
+                END LOOP;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER esperar_captura AFTER UPDATE ON pacc.periodo
+                FOR EACH ROW WHEN (NEW.estado='cerrado')
+                EXECUTE FUNCTION pacc.esperar_captura_ensayo();
+        """)
+        with ThreadPoolExecutor(1) as executor:
+            cierre = executor.submit(self.request, ADMIN, 200, f"/api/v1/periodos/{pid}/estado",
+                                     "PUT", {"accion": "cerrar", "revisionEsperada": 1})
+            limite = time.monotonic() + 5
+            while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                            AND classid=1401 AND objid=301 AND objsubid=2 AND granted)""") != "t":
+                if cierre.done():
+                    self.fail(f"El cierre no esperó a la edición: {cierre.result()}")
+                if time.monotonic() >= limite:
+                    self.fail("No se observó el bloqueo del periodo")
+                time.sleep(0.05)
+            error = self.request(A, 409, edit, "PUT", pending)
+            self.assertEqual(cierre.result()["estado"], "cerrado")
+            self.assertEqual(error["code"], "PERIODO_NO_DISPONIBLE")
+        db.sql("""DROP TRIGGER esperar_captura ON pacc.periodo;
+                  DROP FUNCTION pacc.esperar_captura_ensayo();""")
+        self.request(A, 404, ROUTE + "/operaciones/" + pending["referenciaOperacion"])
+        self.assertEqual(db.sql("""SELECT count(*) FROM pacc.evento_auditoria
+            WHERE tenant_id=101 AND entidad='requerimiento' AND revision>4"""), "0")
 
     def ejecutar(self, migration, check):
         accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", "plataforma": "PLATFORM"}
@@ -164,8 +210,7 @@ class Cabeceras(EscenarioBorrador):
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_error")
         self.assertEqual(self.request(A, 200, detail), confirmed)
         self.request(A, 404, ROUTE + "/operaciones/" + pending["referenciaOperacion"])
-        self.request(ADMIN, 200, "/api/v1/periodos/" + str(pid) + "/estado", "PUT",
-                     {"accion": "cerrar", "revisionEsperada": 1})
+        self.cerrar_durante_edicion(db, pid, edit, pending)
         self.assertEqual(self.request(A, 200, OPTIONS)["periodos"], [])
         self.assertEqual(self.request(A, 409, edit, "PUT", pending)["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.request(A, 409, ROUTE, "POST", operation(draft))["code"], "PERIODO_NO_DISPONIBLE")
