@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "PACC · API de desarrollo",
-    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. EnviarRevision usa revisionEsperada y un UUID por operación. Consultar su confirmación antes de reintentar.",
+    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. EnviarRevision y AprobarArea usan revisionEsperada y un UUID por operación. Consultar la confirmación antes de reintentar.",
     "version": "1.0.0"
   },
   "paths": {
@@ -4857,8 +4857,8 @@
         "tags": [
           "Aprobaciones"
         ],
-        "summary": "Enviar un borrador a revisión sin reservar saldo",
-        "description": "EnviarRevision requiere requerimientos.enviar en la unidad, revisión actual y UUID por intento lógico.",
+        "summary": "Enviar a revisión o aprobar en el área sin reservar saldo",
+        "description": "EnviarRevision requiere requerimientos.enviar. AprobarArea requiere el director asignado al área y aprobaciones.aprobar_area. Ambas usan la revisión vigente, un UUID por operación y motivo opcional.",
         "operationId": "DecidirRequerimiento",
         "parameters": [
           {
@@ -5122,6 +5122,129 @@
         ],
         "summary": "Consultar envíos pendientes por ámbito y periodo",
         "operationId": "ListarEnRevision",
+        "parameters": [
+          {
+            "name": "periodoId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EnRevision"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/requerimientos/aprobados-area": {
+      "get": {
+        "tags": [
+          "Aprobaciones"
+        ],
+        "summary": "Consultar aprobaciones de área pendientes de presupuesto",
+        "operationId": "ListarAprobadosArea",
         "parameters": [
           {
             "name": "periodoId",

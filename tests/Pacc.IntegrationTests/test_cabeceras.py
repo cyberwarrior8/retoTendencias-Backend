@@ -26,9 +26,16 @@ def operation(data, **patch):
 
 class EscenarioBorrador(unittest.TestCase):
     request = test_periodos.Periodos.request
+    accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", "plataforma": "PLATFORM"}
+
+    def configure(self, realm, passwords):
+        realm["accessTokenLifespan"] = 240
+
+    def prepare(self, db, issuer):
+        pass
 
     def ejecutar(self, migration, check, dependientes=()):
-        accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", "plataforma": "PLATFORM"}
+        accounts = self.accounts
         passwords = {k: secrets.token_hex(24) for k in accounts.values()}
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
             folder = Path(tmp)
@@ -37,7 +44,7 @@ class EscenarioBorrador(unittest.TestCase):
             for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
             db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))
-            with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=240)) as issuer, \
+            with keycloak(folder, passwords, lambda realm: self.configure(realm, passwords)) as issuer, \
                     sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf8"))
@@ -51,6 +58,7 @@ class EscenarioBorrador(unittest.TestCase):
                     self.tokens = {user: sign_in(browser, issuer, user, passwords[key])["access_token"]
                                    for user, key in accounts.items()}
                     browser.close()
+                    self.prepare(db, issuer)
                     check(db)
 
 
