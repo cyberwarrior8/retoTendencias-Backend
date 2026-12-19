@@ -3,6 +3,8 @@ using ClosedXML.Excel;
 using Npgsql;
 using Pacc.Infrastructure.Catalog;
 using Pacc.Application.Catalog.Contracts;
+using Pacc.Application.Identity.Ports;
+using Pacc.Infrastructure.Persistence;
 
 const string cabecera = "version_plantilla,codigo_insumo,nombre_insumo,descripcion_tecnica,codigo_unspsc,codigo_auxiliar,codigo_unidad,precio_referencia,estado,vigente_desde";
 const string fila = "PACC-CAT-V1,INS-0001,Resma de papel,Papel,14111507,211101,RES,12.50,ACTIVO,2027-01-01";
@@ -44,10 +46,10 @@ static byte[] Excel(bool control, bool corta, bool formula = false, bool conflic
     return bytes.ToArray();
 }
 
-static void Rechazar(byte[] datos, string codigo, string archivo = "m.csv")
+static void Rechazar(byte[] datos, string codigo, string archivo = "m.csv", string? valor = null)
 {
     try { Plantilla.Leer(archivo, datos); }
-    catch (CargaInvalida ex) when (ex.Errores.Any(e => e.Codigo == codigo)) { return; }
+    catch (CargaInvalida ex) when (ex.Errores.Any(e => e.Codigo == codigo && (valor is null || valor == e.Valor))) { return; }
     throw new Exception("Se aceptó " + codigo);
 }
 
@@ -58,8 +60,8 @@ foreach (var ejemplo in new[] { Excel(false, false), Excel(true, true), Excel(tr
 Rechazar(Archivo(fila.Replace("V1", "V0")), "PLANTILLA_VERSION_NO_SOPORTADA");
 Rechazar(Excel(true, false, conflicto: true), "PLANTILLA_VERSION_CONFLICTO", "m.xlsx");
 Rechazar(Excel(true, false, declaracion: "PACC-CAT-V0"), "PLANTILLA_VERSION_CONFLICTO", "m.xlsx");
-Rechazar(Excel(false, false, numerico: true), "CODIGO_REQUIERE_TEXTO", "m.xlsx");
-Rechazar(Excel(false, false, formula: true), "FORMULA_NO_PERMITIDA", "m.xlsx");
+Rechazar(Excel(false, false, numerico: true), "CODIGO_REQUIERE_TEXTO", "m.xlsx", "1234");
+Rechazar(Excel(false, false, formula: true), "FORMULA_NO_PERMITIDA", "m.xlsx", "=10+2.5");
 Rechazar(Archivo(fila.Replace("12.50", "\"12,50\"")), "PRECIO_INVALIDO");
 Rechazar(Archivo(fila + "\n" + fila.Replace("RES", "UND")), "CODIGO_INSUMO_DUPLICADO");
 Rechazar(Encoding.UTF8.GetBytes("codigo\nX\n"), "CABECERA_INVALIDA");
@@ -67,7 +69,7 @@ Rechazar([0xff], "ARCHIVO_INVALIDO");
 
 await using var db = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("PACC_TEST_DB")
     ?? throw new Exception("Configure PACC_TEST_DB para la base desechable."));
-var importador = new ImportadorCatalogo(db);
+var importador = new ImportadorCatalogo(new BaseInstitucional(db, new OrigenPrueba()));
 string referencia = Guid.NewGuid().ToString();
 Task<LoteConfirmado> Cargar(byte[] datos, string clave, string sujeto = "demo") =>
     importador.Aplicar(101, sujeto, clave, "dato.csv", datos, default);
@@ -142,3 +144,9 @@ catch (ConflictoImportacion) { }
 var baja = await Cargar(Archivo(fila.Replace("ACTIVO", "INACTIVO")), referencia + "-baja");
 Comprobar(baja.Filas.Single().Revision == pares[0].Filas[0].Revision + 1);
 Console.WriteLine("ESC-008 a ESC-012: formatos, referencias, rollback, concurrencia y revisiones correctos.");
+
+sealed class OrigenPrueba : IOrigenSolicitud
+{
+    public string Ip => "127.0.0.1";
+    public string Correlacion => "prueba-catalogo";
+}

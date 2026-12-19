@@ -75,6 +75,7 @@ internal static class ContractExample
                         [new OpenApiSecuritySchemeReference(Identidad.Scheme, doc)] = []
                     }];
                 }
+                EjemplosCatalogo.Aplicar(doc);
                 var get = doc.Paths[ContractEndpoints.Path].Operations![HttpMethod.Get];
                 get.Security = [new OpenApiSecurityRequirement
                 {
