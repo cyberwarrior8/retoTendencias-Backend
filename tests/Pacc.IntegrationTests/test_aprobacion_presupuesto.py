@@ -20,7 +20,53 @@ def decision(revision=4, **patch):
     return operation({"accion": "AprobarPresupuesto", "revisionEsperada": revision}, **patch)
 
 
-class AprobacionPresupuesto(EscenarioAprobacion):
+class EscenarioPresupuesto(EscenarioAprobacion):
+    def compete(self, db, requests):
+        # La barrera solo libera el primer techo cuando ambas transacciones esperan los bloqueos.
+        barrier = """BEGIN;
+            SELECT FROM pacc.techo WHERE tenant_id=101 AND nivel='INSTITUCIONAL' FOR UPDATE;
+            SELECT pg_advisory_xact_lock(2504,404);
+            DO $$
+            DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
+            BEGIN
+                LOOP
+                    PERFORM pg_stat_clear_snapshot();
+                    EXIT WHEN (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+                        AND usename='pacc_app' AND wait_event_type='Lock'
+                        AND query LIKE '%pacc.aprobar_presupuesto%')=2;
+                    IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'Las aprobaciones no se solaparon'; END IF;
+                    PERFORM pg_sleep(0.02);
+                END LOOP;
+            END $$;
+            COMMIT;"""
+
+        def post(pair):
+            path, data = pair
+            req = Request(self.base + path, method="POST", headers={
+                "Authorization": "Bearer " + self.tokens[PRESUPUESTO], "Content-Type": "application/json"
+            }, data=json.dumps(data).encode())
+            try:
+                response = dev.HTTP.open(req, timeout=12)
+            except HTTPError as error:
+                response = error
+            with response:
+                return response.status, json.load(response), path, data
+
+        with ThreadPoolExecutor(3) as workers:
+            pending = workers.submit(db.sql, barrier, "postgres")
+            deadline = time.monotonic() + 5
+            while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                    AND classid=2504 AND objid=404 AND granted)""") != "t":
+                if pending.done():
+                    self.fail(pending.result())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.03)
+            result = sorted(workers.map(post, requests), key=lambda item: item[0])
+            pending.result()
+            return result
+
+
+class AprobacionPresupuesto(EscenarioPresupuesto):
     def test_aprobacion(self):
         self.ejecutar("025_presupuesto_aprobacion", self.check_flow)
 
@@ -170,50 +216,6 @@ class AprobacionPresupuesto(EscenarioAprobacion):
         error = self.request(PRESUPUESTO, 409, route + "/acciones", "POST", decision())
         self.assertEqual(error["code"], "TECHO_NO_CONFIGURADO")
         self.assertIn("PROYECTO", error["errors"]["montoAnual"][0])
-
-    def compete(self, db, requests):
-        # La barrera solo libera el primer techo cuando ambas transacciones esperan los bloqueos.
-        barrier = """BEGIN;
-            SELECT FROM pacc.techo WHERE tenant_id=101 AND nivel='INSTITUCIONAL' FOR UPDATE;
-            SELECT pg_advisory_xact_lock(2504,404);
-            DO $$
-            DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
-            BEGIN
-                LOOP
-                    PERFORM pg_stat_clear_snapshot();
-                    EXIT WHEN (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
-                        AND usename='pacc_app' AND wait_event_type='Lock'
-                        AND query LIKE '%pacc.aprobar_presupuesto%')=2;
-                    IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'Las aprobaciones no se solaparon'; END IF;
-                    PERFORM pg_sleep(0.02);
-                END LOOP;
-            END $$;
-            COMMIT;"""
-
-        def post(pair):
-            path, data = pair
-            req = Request(self.base + path, method="POST", headers={
-                "Authorization": "Bearer " + self.tokens[PRESUPUESTO], "Content-Type": "application/json"
-            }, data=json.dumps(data).encode())
-            try:
-                response = dev.HTTP.open(req, timeout=12)
-            except HTTPError as error:
-                response = error
-            with response:
-                return response.status, json.load(response), path, data
-
-        with ThreadPoolExecutor(3) as workers:
-            pending = workers.submit(db.sql, barrier, "postgres")
-            deadline = time.monotonic() + 5
-            while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
-                    AND classid=2504 AND objid=404 AND granted)""") != "t":
-                if pending.done():
-                    self.fail(pending.result())
-                self.assertLess(time.monotonic(), deadline)
-                time.sleep(0.03)
-            result = sorted(workers.map(post, requests), key=lambda item: item[0])
-            pending.result()
-            return result
 
 
 if __name__ == "__main__":
