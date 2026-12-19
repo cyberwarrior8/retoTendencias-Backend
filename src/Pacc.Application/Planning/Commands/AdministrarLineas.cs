@@ -40,12 +40,22 @@ public sealed class AdministrarLineas(ILineas repo)
     {
         if (lineas is null || lineas.Length > 5000)
             throw new FalloOperacion(422, campo: "lineas", detalle: "Envíe una lista de hasta 5 000 líneas.");
-        var usadas = new HashSet<Guid>();
+        var lote = new ValidacionLote();
         var resultado = new LineaValidada[lineas.Length];
-        decimal total = 0;
         for (int i = 0; i < lineas.Length; i++)
+            resultado[i] = lote.Validar(lineas[i], i);
+        return resultado;
+    }
+
+    public sealed class ValidacionLote
+    {
+        private readonly HashSet<Guid> usadas = [];
+        private decimal total;
+
+        public LineaValidada Validar(DatosLinea? dato, int i)
         {
-            var dato = lineas[i] ?? throw Invalido(i, "linea");
+            if (dato == null)
+                throw Invalido(i, "linea");
             if (dato.LineaId is Guid clave && (clave == Guid.Empty || !usadas.Add(clave)))
                 throw Invalido(i, "lineaId");
             var rubro = dato.Rubro?.Trim() ?? "";
@@ -82,14 +92,13 @@ public sealed class AdministrarLineas(ILineas repo)
             }
             if (anual > Maximo)
                 throw Rango(i, "importeAnual");
-            total += anual;
-            if (total > Maximo)
+            if (total + anual > Maximo)
                 throw Rango(i, "montoAnual");
-            resultado[i] = new(i, dato.LineaId, rubro, dato.CodigoInsumo!, dato.RevisionInsumo, dato.DescripcionTecnica,
+            total += anual;
+            return new(i, dato.LineaId, rubro, dato.CodigoInsumo!, dato.RevisionInsumo, dato.DescripcionTecnica,
                 precio, cantidades[0], cantidades[1], cantidades[2], cantidades[3],
                 dato.CodigoUnspsc, dato.CodigoAuxiliar, dato.CodigoUnidad, anual);
         }
-        return resultado;
     }
 
     private static decimal Numero(string texto, int i, string campo, int escala, decimal maximo)

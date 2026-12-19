@@ -31,7 +31,7 @@ public static class Plantilla
             return Validar(Path.GetExtension(archivo).ToLowerInvariant() switch
             {
                 ".csv" => Csv(datos),
-                ".xlsx" => Excel(datos),
+                ".xlsx" => Excel(datos, "Insumos", Campos, [1, 4, 5, 6]),
                 _ => throw Error("FORMATO_INVALIDO")
             });
         }
@@ -45,19 +45,30 @@ public static class Plantilla
     private static CargaInvalida Error(string codigo, int fila = 1, string campo = "archivo", string valor = "") =>
         new(new ErrorCatalogo(fila, campo, codigo, valor));
 
-    private static IEnumerable<(int, string[])> Csv(byte[] datos)
+    internal static IEnumerable<(int, string[])> Csv(byte[] datos)
     {
         var texto = new UTF8Encoding(false, true).GetString(datos).TrimStart('\uFEFF');
         using var parser = new TextFieldParser(new StringReader(texto)) { TrimWhiteSpace = false };
         parser.SetDelimiters(",");
+        // ReadFields omite los renglones vacíos. Conservar el inicio físico del registro,
+        // también después de campos entre comillas con saltos de línea.
+        using var ubicacion = new StringReader(texto);
+        int numero = 0;
         while (!parser.EndOfData)
         {
-            int fila = (int)parser.LineNumber;
-            yield return (fila, parser.ReadFields()!);
+            int inicio = (int)parser.LineNumber;
+            while (ubicacion.ReadLine() is string linea)
+            {
+                numero++;
+                if (numero >= inicio && !string.IsNullOrWhiteSpace(linea))
+                    break;
+            }
+            yield return (numero, parser.ReadFields()!);
         }
     }
 
-    private static IEnumerable<(int, string[])> Excel(byte[] datos)
+    internal static IEnumerable<(int, string[])> Excel(byte[] datos, string nombreHoja, string[] campos,
+        int[] codigos, List<ErrorCatalogo>? errores = null)
     {
         using var stream = new MemoryStream(datos);
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, true))
@@ -65,37 +76,42 @@ public static class Plantilla
                 throw Error("TAMANO_INVALIDO");
         stream.Position = 0;
         using var libro = new XLWorkbook(stream);
-        var hoja = libro.Worksheet("Insumos");
+        var hoja = libro.Worksheet(nombreHoja);
         var control = libro.Worksheets.FirstOrDefault(h => h.Name == "Control");
         if (control != null && (control.Cell("A1").HasFormula || control.Cell("B1").HasFormula ||
-            control.Cell("A1").GetString() != Campos[0]))
-            throw Error("PLANTILLA_VERSION_NO_SOPORTADA", 1, Campos[0]);
+            control.Cell("A1").GetString() != campos[0]))
+            throw Error("PLANTILLA_VERSION_NO_SOPORTADA", 1, campos[0]);
 
         var declarada = control?.Cell("B1").GetString();
-        bool corta = control != null && hoja.Cell("A1").GetString() == Campos[1];
-        int ancho = corta ? 9 : 10;
+        bool corta = control != null && !hoja.Cell("A1").HasFormula && hoja.Cell("A1").GetString() == campos[1];
+        int ancho = campos.Length - (corta ? 1 : 0);
         if (hoja.LastColumnUsed()?.ColumnNumber() > ancho)
             throw Error("CABECERA_INVALIDA");
         foreach (var row in hoja.RowsUsed())
         {
             int fila = row.RowNumber();
-            var valores = new string[10];
-            for (int i = 0; i < 10; i++)
+            var valores = new string[campos.Length];
+            for (int i = 0; i < campos.Length; i++)
             {
                 if (corta && i == 0)
                 {
-                    valores[0] = fila == 1 ? Campos[0] : declarada!;
+                    valores[0] = fila == 1 ? campos[0] : declarada!;
                     continue;
                 }
                 var cell = row.Cell(i + (corta ? 0 : 1));
-                if (cell.HasFormula)
-                    throw Error("FORMULA_NO_PERMITIDA", fila, Campos[i], "=" + cell.FormulaA1);
-                if (fila > 1 && i is 1 or 4 or 5 or 6 && cell.DataType != XLDataType.Text)
-                    throw Error("CODIGO_REQUIERE_TEXTO", fila, Campos[i], cell.Value.ToString(CultureInfo.InvariantCulture));
-                valores[i] = cell.Value.ToString(CultureInfo.InvariantCulture);
+                string? error = cell.HasFormula ? "FORMULA_NO_PERMITIDA"
+                    : cell.DataType == XLDataType.Error ? "CELDA_ERROR"
+                    : fila > 1 && codigos.Contains(i) && cell.DataType != XLDataType.Text ? "CODIGO_REQUIERE_TEXTO" : null;
+                valores[i] = cell.HasFormula ? "=" + cell.FormulaA1 : cell.Value.ToString(CultureInfo.InvariantCulture);
+                if (error != null)
+                {
+                    if (errores == null || fila == 1 || i == 0)
+                        throw Error(error, fila, campos[i], valores[i]);
+                    errores.Add(new(fila, campos[i], error, valores[i]));
+                }
             }
             if (control != null && fila > 1 && valores[0] != declarada)
-                throw Error("PLANTILLA_VERSION_CONFLICTO", fila, Campos[0]);
+                throw Error("PLANTILLA_VERSION_CONFLICTO", fila, campos[0]);
             yield return (fila, valores);
         }
     }

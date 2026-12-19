@@ -23,7 +23,7 @@ def save(revision, *lines):
 
 class Lineas(EscenarioBorrador):
     def test_lineas(self):
-        self.ejecutar("020_lineas", self.check_flow)
+        self.ejecutar("020_lineas", self.check_flow, ("021_importaciones",))
 
     def check_flow(self, db):
         self.request(ADMIN, 201, ITEMS, "POST", operation(ITEM))
