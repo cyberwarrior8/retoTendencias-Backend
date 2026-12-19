@@ -17,6 +17,39 @@ CREATE POLICY ambito ON pacc.operacion_lineas FOR SELECT TO pacc_app
     USING (tenant_id IN (SELECT tenant_id FROM pacc.institucion));
 GRANT SELECT ON pacc.operacion_lineas TO pacc_app;
 
+-- Una referencia que era válida al capturar la cabecera puede cambiar entre revisiones.
+-- Mantener las mismas condiciones que 019 y los bloqueos hasta confirmar la nueva revisión.
+CREATE FUNCTION pacc.validar_referencias_captura(institucion bigint, ejercicio bigint, departamento bigint,
+    proyecto bigint, fuente bigint, area bigint, responsable bigint)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+    PERFORM FROM pacc.organizacion WHERE tenant_id=institucion AND nodo_id=departamento
+        AND tipo='departamento' AND activa FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Departamento no disponible' USING ERRCODE='PH002', COLUMN='departamentoId'; END IF;
+    IF proyecto IS NOT NULL THEN
+        PERFORM FROM pacc.proyecto p WHERE tenant_id=institucion AND ejercicio_id=ejercicio
+            AND proyecto_id=proyecto AND activo FOR SHARE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Proyecto no disponible' USING ERRCODE='PH002', COLUMN='proyectoId'; END IF;
+    END IF;
+    IF fuente IS NOT NULL THEN
+        PERFORM FROM pacc.fuente f WHERE tenant_id=institucion AND ejercicio_id=ejercicio
+            AND fuente_id=fuente AND activo FOR SHARE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Fuente no disponible' USING ERRCODE='PH002', COLUMN='fuenteId'; END IF;
+    END IF;
+    IF area IS NOT NULL THEN
+        PERFORM FROM pacc.organizacion a JOIN pacc.organizacion u ON (u.tenant_id,u.nodo_id)=(a.tenant_id,a.padre_id)
+        WHERE a.tenant_id=institucion AND a.tipo='area' AND a.nodo_id=area AND a.activa
+            AND u.activa AND u.padre_id=departamento FOR SHARE OF u,a;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Área no disponible' USING ERRCODE='PH002', COLUMN='areaId'; END IF;
+    END IF;
+    IF responsable IS NOT NULL THEN
+        PERFORM FROM pacc.usuario WHERE tenant_id=institucion AND usuario_id=responsable
+            AND departamento_id=departamento AND estado='activo' AND pendiente IS NULL FOR SHARE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Responsable no disponible' USING ERRCODE='PH002', COLUMN='responsableId'; END IF;
+    END IF;
+END $$;
+REVOKE ALL ON FUNCTION pacc.validar_referencias_captura(bigint,bigint,bigint,bigint,bigint,bigint,bigint) FROM PUBLIC;
+
 CREATE FUNCTION pacc.guardar_lineas(institucion bigint, operador text, departamento bigint,
     objetivo text, esperada bigint, operacion uuid, firma text, entrada jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -59,9 +92,8 @@ BEGIN
     -- La importación y la edición de catálogo toman esta misma clave en modo exclusivo.
     PERFORM pg_advisory_xact_lock_shared(hashtextextended('catalogo:'||institucion::text,0));
     PERFORM pacc.exigir_periodo_abierto(institucion,cabecera.ejercicio_id,cabecera.periodo_id);
-    PERFORM FROM pacc.organizacion WHERE tenant_id=institucion AND nodo_id=departamento
-        AND tipo='departamento' AND activa FOR SHARE;
-    IF NOT FOUND THEN RAISE no_data_found; END IF;
+    PERFORM pacc.validar_referencias_captura(institucion,cabecera.ejercicio_id,departamento,
+        anterior.proyecto_id,anterior.fuente_id,anterior.area_id,anterior.responsable_id);
 
     -- Mismo corte que catalogo_en. Dentro del definidor limitar la búsqueda desde el inicio
     -- a los códigos solicitados de esta institución y retener los tres maestros activos.
