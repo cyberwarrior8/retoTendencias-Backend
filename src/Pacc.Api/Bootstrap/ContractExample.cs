@@ -45,7 +45,7 @@ internal static class ContractExample
             {
                 doc.Info.Title = "PACC · API de desarrollo";
                 doc.Info.Description = "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. " +
-                    "EnviarRevision y AprobarArea usan revisionEsperada y un UUID por operación. Consultar la confirmación antes de reintentar.";
+                    "Las decisiones usan revisionEsperada y un UUID por operación. Consultar la confirmación antes de reintentar.";
                 doc.Servers = [];
                 doc.Components ??= new();
                 doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();

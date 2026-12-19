@@ -21,6 +21,7 @@ public sealed class DecidirRequerimiento(ITransiciones repo)
         {
             "EnviarRevision" => ("planificador", "requerimientos.enviar"),
             "AprobarArea" => ("director", "aprobaciones.aprobar_area"),
+            "AprobarPresupuesto" => ("presupuesto", "aprobaciones.aprobar_presupuesto"),
             "Observar" => (revisor, "aprobaciones.observar"),
             "Rechazar" => (revisor, "aprobaciones.rechazar"),
             "Corregir" => ("planificador", "requerimientos.editar"),

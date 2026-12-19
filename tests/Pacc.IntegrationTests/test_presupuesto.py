@@ -147,11 +147,11 @@ class Presupuesto(unittest.TestCase):
                                      "PUT", "a")["code"], "CLASIFICADOR_EN_USO")
         self.assertEqual(self.request(SALDO + "11&proyectoId=" + str(edited["id"]))[-1], isolated)
 
-        # Reserva real confirmada, sin añadir una operación de aprobación a la API.
+        # El propietario prepara el saldo reservado. Desde 025 la aplicación pasa por AprobarPresupuesto.
         db.sql(f"""BEGIN;
-            SELECT pacc.fijar_contexto(101);
+            SET LOCAL pacc.tenant_id='101';
             SELECT pacc.reservar_presupuesto(101,1001,'DOP',11,{project},NULL,'REQ-1',1,60.00,'op1','presupuesto-a');
-            COMMIT;""", "pacc_app")
+            COMMIT;""")
         levels = self.request(specific, user="a")
         self.assertEqual([(n["moneda"], n["disponible"], n["condicion"]) for n in levels],
                          [("DOP", "9999999999999939.99", "DISPONIBLE"), ("DOP", "40.00", "DISPONIBLE"),

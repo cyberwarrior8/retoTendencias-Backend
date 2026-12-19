@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "PACC · API de desarrollo",
-    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. EnviarRevision y AprobarArea usan revisionEsperada y un UUID por operación. Consultar la confirmación antes de reintentar.",
+    "description": "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. Las decisiones usan revisionEsperada y un UUID por operación. Consultar la confirmación antes de reintentar.",
     "version": "1.0.0"
   },
   "paths": {
@@ -4857,8 +4857,8 @@
         "tags": [
           "Aprobaciones"
         ],
-        "summary": "Enviar, aprobar en el área, observar, corregir o rechazar",
-        "description": "EnviarRevision y Corregir son acciones del planificador. AprobarArea requiere el director asignado. Observar y Rechazar exigen motivo y el actor de la etapa. Corregir requiere una explicación si los datos no cambiaron. Utilice la revisión vigente y un UUID por operación.",
+        "summary": "Enviar, aprobar en área o presupuesto, observar, corregir o rechazar",
+        "description": "EnviarRevision y Corregir son acciones del planificador. AprobarArea requiere el director asignado. AprobarPresupuesto requiere aprobaciones.aprobar_presupuesto de ámbito institucional y reserva en todos los techos aplicables. Observar y Rechazar exigen motivo y el actor de la etapa. Corregir requiere una explicación si los datos no cambiaron. Utilice la revisión vigente y un UUID por operación.",
         "operationId": "DecidirRequerimiento",
         "parameters": [
           {

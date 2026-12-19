@@ -4,7 +4,8 @@ BEGIN;
 \ir ../Fixtures/clasificadores.sql
 \ir ../Fixtures/techos.sql
 \ir ../Fixtures/reservas_requerimientos.sql
-SET LOCAL ROLE pacc_app;
+-- Tras 025 la reserva es privada. El propietario prueba 009 y la aplicación comprueba RLS.
+SET LOCAL ROLE pacc_migration;
 DO $$
 BEGIN
     BEGIN
@@ -13,7 +14,9 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
 END $$;
+SET LOCAL ROLE pacc_app;
 SELECT pacc.fijar_contexto(101);
+SET LOCAL ROLE pacc_migration;
 SET LOCAL pacc.ip='127.0.0.1';
 SET LOCAL pacc.correlacion='db-03-03';
 SET LOCAL pacc.sujeto='presupuesto-a';
@@ -111,6 +114,10 @@ BEGIN
         OR NOT EXISTS (SELECT FROM pacc.techo WHERE proyecto_id=proyecto AND fuente_id=fuente AND disponible=20) THEN
         RAISE EXCEPTION 'Saldos, revisión o movimientos incorrectos';
     END IF;
+END $$;
+SET LOCAL ROLE pacc_app;
+DO $$
+BEGIN
     BEGIN
         UPDATE pacc.movimiento_presupuestario SET importe=10;
         RAISE EXCEPTION 'La aplicación alteró el movimiento';
@@ -135,7 +142,12 @@ BEGIN
         OR EXISTS (SELECT FROM pacc.techo WHERE reservado <> 0) THEN
         RAISE EXCEPTION 'B vio datos de A';
     END IF;
-    PERFORM pacc.reservar_presupuesto(202,2001,'DOP',22,NULL,NULL,'REQ-1',2,0.01,'op-1','b');
+END $$;
+SET LOCAL ROLE pacc_migration;
+SELECT pacc.reservar_presupuesto(202,2001,'DOP',22,NULL,NULL,'REQ-1',2,0.01,'op-1','b');
+SET LOCAL ROLE pacc_app;
+DO $$
+BEGIN
     IF (SELECT count(*) FROM pacc.movimiento_presupuestario WHERE importe=-0.01) <> 2 THEN
         RAISE EXCEPTION 'Reserva de B incorrecta';
     END IF;

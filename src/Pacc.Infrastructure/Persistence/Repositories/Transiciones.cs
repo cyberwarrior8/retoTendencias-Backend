@@ -17,6 +17,7 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             {
                 "EnviarRevision" => "SELECT pacc.enviar_revision($1,$2,$3,$4,$5,$6,$7)",
                 "AprobarArea" => "SELECT pacc.aprobar_area($1,$2,$3,$4,$5,$6,$7)",
+                "AprobarPresupuesto" => "SELECT pacc.aprobar_presupuesto($1,$2,$3,$4,$5,$6,$7)",
                 "Observar" or "Corregir" or "Rechazar" => "SELECT pacc.resolver_revision($1,$2,$3,$4,$5,$6,$7,$8,$9)",
                 _ => throw new FalloOperacion(422, "ACCION_INVALIDA")
             };
@@ -43,7 +44,7 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                 {
                     "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
                         "La acción requiere un periodo abierto y dentro de sus fechas."),
-                    "PT006" => new FalloOperacion(409, "RESERVA_EXISTENTE", "accion",
+                    "PT006" or "P9004" => new FalloOperacion(409, "RESERVA_EXISTENTE", "accion",
                         "Presupuesto debe conciliar la reserva antes de continuar."),
                     "PT005" => new FalloOperacion(422, "MOTIVO_REQUERIDO", "motivo",
                         "Explique la respuesta cuando no haya cambiado los datos."),
@@ -59,6 +60,10 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                         $"El saldo del techo {ex.ColumnName} es insuficiente."),
                     "P9002" => new FalloOperacion(409, "TECHO_NO_CONFIGURADO", "montoAnual",
                         $"Falta configurar el techo {ex.ColumnName}."),
+                    "P9003" => new FalloOperacion(409, "CONFLICTO_IDEMPOTENCIA", "referenciaOperacion",
+                        "Esta referencia ya identifica otra operación presupuestaria."),
+                    "22003" => new FalloOperacion(422, "MONTO_FUERA_DE_RANGO", "montoAnual",
+                        "Revise la precisión y el rango del total."),
                     _ => Cabeceras.Fallo(ex)
                 };
             }
@@ -87,7 +92,7 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
               AND CASE
                   WHEN t.accion IN ('Observar','Rechazar','AprobarArea') AND previa.estado='en_revision'
                       THEN $6='director' AND $7 AND pacc.dirige_area(r.tenant_id,r.departamento_id,v.area_id,$2)
-                  WHEN t.accion IN ('Observar','Rechazar') AND previa.estado='aprobado_area'
+                  WHEN t.accion IN ('Observar','Rechazar','AprobarPresupuesto') AND previa.estado='aprobado_area'
                       THEN $6='presupuesto' AND $7 AND $5 IS NULL
                   WHEN t.accion IN ('EnviarRevision','Corregir')
                       THEN $6='planificador' AND $5 IS NOT NULL
