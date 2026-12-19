@@ -1,0 +1,100 @@
+using System.Globalization;
+using Npgsql;
+using NpgsqlTypes;
+using Pacc.Application;
+using Pacc.Application.Approval.Contracts;
+using Pacc.Application.Approval.Ports;
+using Pacc.Application.Identity.Contracts;
+
+namespace Pacc.Infrastructure.Persistence.Repositories;
+
+public sealed class Transiciones(BaseInstitucional db) : ITransiciones
+{
+    public Task<Transicion> EjecutarAsync(SesionAutorizada actor, string id, AccionRequerimiento accion, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("SELECT pacc.enviar_revision($1,$2,$3,$4,$5,$6,$7)", cn, tx);
+            cmd.Parameters.AddWithValue(actor.TenantId);
+            cmd.Parameters.AddWithValue(actor.Sujeto);
+            cmd.Parameters.AddWithValue(actor.DepartamentoId!.Value);
+            cmd.Parameters.AddWithValue(id);
+            cmd.Parameters.AddWithValue(accion.RevisionEsperada);
+            cmd.Parameters.AddWithValue(accion.ReferenciaOperacion);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)accion.Motivo ?? DBNull.Value);
+            try
+            {
+                await cmd.ExecuteNonQueryAsync(token);
+            }
+            catch (PostgresException ex)
+            {
+                throw ex.SqlState switch
+                {
+                    "PT001" => new FalloOperacion(409, "TRANSICION_NO_DISPONIBLE", "accion",
+                        "El estado vigente no permite esta acción."),
+                    "PT002" => new FalloOperacion(422, "CABECERA_INCOMPLETA", ex.ColumnName,
+                        "Complete la cabecera antes de enviar."),
+                    "PT003" => new FalloOperacion(422, "DETALLE_INCOMPLETO", "lineas",
+                        "Revise rubros, cantidades y precios. El total debe ser positivo."),
+                    "PT004" => new FalloOperacion(409, "INSUMO_ACTUALIZADO", "lineas",
+                        "Revise los insumos que ya no están vigentes."),
+                    "P9001" => new FalloOperacion(409, "PRESUPUESTO_INSUFICIENTE", "montoAnual",
+                        "El saldo de al menos un techo es insuficiente."),
+                    "P9002" => new FalloOperacion(409, "TECHO_NO_CONFIGURADO", "montoAnual",
+                        "Falta configurar un techo obligatorio."),
+                    _ => Cabeceras.Fallo(ex)
+                };
+            }
+            return await Leer(cn, tx, actor, id, accion.ReferenciaOperacion, token);
+        }, ct);
+
+    public Task<Transicion> ConfirmacionAsync(SesionAutorizada actor, string id, Guid referencia, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, (cn, tx, token) => Leer(cn, tx, actor, id, referencia, token), ct);
+
+    private static async Task<Transicion> Leer(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
+        string id, Guid referencia, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT t.requerimiento_id,t.revision,v.estado,t.referencia,t.accion,t.monto,e.moneda,v.instante
+            FROM pacc.transicion_requerimiento t
+            JOIN pacc.revision_requerimiento v USING (tenant_id,ejercicio_id,requerimiento_id,revision)
+            JOIN pacc.requerimiento r USING (tenant_id,ejercicio_id,requerimiento_id)
+            JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
+            WHERE t.tenant_id=$1 AND t.sujeto=$2 AND t.referencia=$3 AND t.requerimiento_id=$4
+              AND ($5 IS NULL OR r.departamento_id=$5)
+            """, cn, tx);
+        cmd.Parameters.AddWithValue(actor.TenantId);
+        cmd.Parameters.AddWithValue(actor.Sujeto);
+        cmd.Parameters.AddWithValue(referencia);
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        if (!await row.ReadAsync(ct))
+            throw new FalloOperacion(404);
+        return new(row.GetString(0), row.GetInt64(1), row.GetString(2), row.GetGuid(3), row.GetString(4),
+            row.GetDecimal(5).ToString("F2", CultureInfo.InvariantCulture), row.GetString(6), row.GetFieldValue<DateTimeOffset>(7));
+    }
+
+    public Task<EnRevision[]> EnRevisionAsync(SesionAutorizada actor, long? periodoId, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("""
+                SELECT r.requerimiento_id,r.revision,r.estado,r.departamento_id,r.periodo_id,r.anio,
+                    r.moneda,t.monto,r.numero_lineas,r.instante
+                FROM pacc.requerimiento_actual r
+                JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
+                WHERE r.tenant_id=$1 AND r.estado='en_revision'
+                  AND ($2 IS NULL OR r.departamento_id=$2) AND ($3 IS NULL OR r.periodo_id=$3)
+                ORDER BY r.instante DESC,r.requerimiento_id
+                """, cn, tx);
+            cmd.Parameters.AddWithValue(actor.TenantId);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)periodoId ?? DBNull.Value);
+            await using var row = await cmd.ExecuteReaderAsync(token);
+            var items = new List<EnRevision>();
+            while (await row.ReadAsync(token))
+                items.Add(new(row.GetString(0), row.GetInt64(1), row.GetString(2), row.GetInt64(3), row.GetInt64(4),
+                    row.GetInt16(5), row.GetString(6), row.GetDecimal(7).ToString("F2", CultureInfo.InvariantCulture),
+                    row.GetInt32(8), row.GetFieldValue<DateTimeOffset>(9)));
+            return items.ToArray();
+        }, ct);
+}

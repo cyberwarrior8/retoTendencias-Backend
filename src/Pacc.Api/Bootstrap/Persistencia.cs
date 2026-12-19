@@ -1,3 +1,5 @@
+using Pacc.Application.Approval.Commands;
+using Pacc.Application.Approval.Ports;
 using Npgsql;
 using Pacc.Application.Budget.Commands;
 using Pacc.Application.Budget.Ports;
@@ -35,6 +37,8 @@ internal static class Persistencia
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IOrigenSolicitud, OrigenSolicitud>();
         builder.Services.AddSingleton<BaseInstitucional>();
+        builder.Services.AddScoped<ITransiciones, Transiciones>();
+        builder.Services.AddScoped<DecidirRequerimiento>();
         builder.Services.AddScoped<IPresupuesto, Presupuesto>();
         builder.Services.AddScoped<AdministrarPresupuesto>();
         builder.Services.AddScoped<IInstituciones, Instituciones>();

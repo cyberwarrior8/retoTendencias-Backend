@@ -1,0 +1,51 @@
+using Pacc.Application.Approval.Contracts;
+using Pacc.Application.Approval.Ports;
+using Pacc.Application.Identity.Contracts;
+
+namespace Pacc.Application.Approval.Commands;
+
+public sealed class DecidirRequerimiento(ITransiciones repo)
+{
+    private static void Consultar(SesionAutorizada actor, string id)
+    {
+        actor.Exigir("requerimientos.consultar", actor.TenantId, actor.DepartamentoId);
+        if (string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl))
+            throw new FalloOperacion(404);
+    }
+
+    public Task<Transicion> EjecutarAsync(SesionAutorizada actor, string id, AccionRequerimiento datos, CancellationToken ct)
+    {
+        Consultar(actor, id);
+        if (datos.Accion != "EnviarRevision")
+            throw new FalloOperacion(422, "ACCION_INVALIDA", "accion", "Seleccione una acción disponible.");
+        actor.Exigir("requerimientos.enviar", actor.TenantId, actor.DepartamentoId);
+        if (actor.Rol != "planificador" || actor.DepartamentoId is not > 0)
+            throw new FalloOperacion(403);
+        if (datos.RevisionEsperada <= 0)
+            throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Indique la revisión actual.");
+        if (datos.ReferenciaOperacion == Guid.Empty)
+            throw new FalloOperacion(422, campo: "referenciaOperacion", detalle: "Use una referencia UUID nueva.");
+        var motivo = string.IsNullOrWhiteSpace(datos.Motivo) ? null : datos.Motivo.Trim();
+        if (motivo?.EnumerateRunes().Count() > 1000 || motivo?.Contains('\0') == true)
+            throw new FalloOperacion(422, campo: "motivo", detalle: "Use como máximo 1 000 caracteres válidos.");
+        return repo.EjecutarAsync(actor, id, datos with { Motivo = motivo }, ct);
+    }
+
+    public Task<Transicion> ConfirmacionAsync(SesionAutorizada actor, string id, Guid referencia, CancellationToken ct)
+    {
+        Consultar(actor, id);
+        return repo.ConfirmacionAsync(actor, id, referencia, ct);
+    }
+
+    public Task<EnRevision[]> EnRevisionAsync(SesionAutorizada actor, long? periodoId, CancellationToken ct)
+    {
+        actor.Exigir("requerimientos.consultar", actor.TenantId, actor.DepartamentoId);
+        if (actor.Rol != "planificador")
+            actor.Exigir("aprobaciones.consultar", actor.TenantId, actor.DepartamentoId);
+        if (actor.DepartamentoId is null && actor.Rol != "presupuesto")
+            throw new FalloOperacion(403);
+        if (periodoId <= 0)
+            throw new FalloOperacion(422, campo: "periodoId", detalle: "Seleccione un periodo válido.");
+        return repo.EnRevisionAsync(actor, periodoId, ct);
+    }
+}

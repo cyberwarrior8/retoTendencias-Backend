@@ -45,9 +45,7 @@ internal static class ContractExample
             {
                 doc.Info.Title = "PACC · API de desarrollo";
                 doc.Info.Description = "Contrato de ensayo. Importes decimales en texto, dos posiciones y moneda explícita. " +
-                    "Propuesta de escritura futura, sin ruta activa, para EnviarRevision con revisionEsperada " +
-                    "'3' y referenciaOperacion 'ejemplo-01'. Consultar el resultado de esa referencia antes de " +
-                    "reintentar. Esta consulta no escribe.";
+                    "EnviarRevision usa revisionEsperada y un UUID por operación. Consultar su confirmación antes de reintentar.";
                 doc.Servers = [];
                 doc.Components ??= new();
                 doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -77,6 +75,20 @@ internal static class ContractExample
                 }
                 EjemplosCatalogo.Aplicar(doc);
                 EjemplosCabecera.Aplicar(doc);
+                var accion = doc.Paths[CabeceraEndpoints.Path + "/{id}/acciones"].Operations![HttpMethod.Post];
+                accion.RequestBody!.Content!["application/json"].Example = JsonSerializer.SerializeToNode(new
+                {
+                    accion = "EnviarRevision",
+                    revisionEsperada = 3,
+                    referenciaOperacion = "d44f9758-6983-4f13-95bd-35d1aed9348d"
+                });
+                accion.Responses!["409"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(new
+                {
+                    status = 409,
+                    code = "TECHO_NO_CONFIGURADO",
+                    title = "Falta configurar un techo obligatorio.",
+                    correlationId = "ejemplo"
+                });
                 var get = doc.Paths[ContractEndpoints.Path].Operations![HttpMethod.Get];
                 get.Security = [new OpenApiSecurityRequirement
                 {
