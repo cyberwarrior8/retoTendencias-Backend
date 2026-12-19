@@ -58,7 +58,8 @@ class Periodos(unittest.TestCase):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         bajar = (migraciones / "014_periodos.down.sql").read_text(encoding="utf8")
         subir = (migraciones / "014_periodos.sql").read_text(encoding="utf8")
-        db.sql(f"BEGIN;\n{bajar}\n{subir}\nCOMMIT;")
+        if db.sql("SELECT to_regclass('pacc.requerimiento') IS NULL") == "t":
+            db.sql(f"BEGIN;\n{bajar}\n{subir}\nCOMMIT;")
         anio = int(db.sql("SELECT extract(year FROM clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')"))
         ejercicio = 1001
         if anio != 2026:
