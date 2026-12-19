@@ -115,6 +115,11 @@ class Contract(unittest.TestCase):
         self.assertEqual(problem["code"], "DEPENDENCY_UNAVAILABLE")
         self.assertIn("postgres", problem["services"])
         self.assertTrue(problem["correlationId"])
+        ref = documented["503"]["content"][media]["schema"]["$ref"]
+        schema = self.document["components"]["schemas"][ref.split("/")[-1]]
+        self.assertEqual(set(problem), set(schema["properties"]))
+        self.assertTrue({"code", "services", "correlationId"} <= set(schema["required"]))
+        self.assertEqual(schema["properties"]["services"]["items"]["type"], "string")
 
     def test_success(self):
         data = self.check_response(ROUTE.format(id="REQ-A-01") + "?revisionEsperada=3",

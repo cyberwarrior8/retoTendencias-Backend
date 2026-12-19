@@ -3,6 +3,8 @@ using Pacc.Infrastructure;
 namespace Pacc.Api.Bootstrap;
 
 internal sealed record HealthResponse(string Status);
+internal sealed record HealthProblem(int Status, string Title, string Code, string[] Services,
+    string CorrelationId, string Type);
 
 internal static class LocalHealth
 {
@@ -24,18 +26,16 @@ internal static class LocalHealth
     {
         app.MapGet("/health", () => Results.Ok(new HealthResponse("alive")))
             .Produces<HealthResponse>();
-        app.MapGet("/health/ready", async (LocalReadiness checks, CancellationToken token) =>
+        app.MapGet("/health/ready", async (LocalReadiness checks, HttpContext http, CancellationToken token) =>
         {
             var failed = await checks.FailuresAsync(token);
             return failed.Length == 0
                 ? Results.Ok(new HealthResponse("ready"))
-                : Results.Problem(statusCode: 503, title: "Dependencias locales no disponibles",
-                    extensions: new Dictionary<string, object?>
-                    {
-                        ["code"] = "DEPENDENCY_UNAVAILABLE",
-                        ["services"] = failed,
-                        ["correlationId"] = System.Diagnostics.Activity.Current?.TraceId.ToString()
-                    });
-        }).Produces<HealthResponse>().ProducesProblem(503);
+                : Results.Json(new HealthProblem(503, "Dependencias locales no disponibles",
+                    "DEPENDENCY_UNAVAILABLE", failed,
+                    System.Diagnostics.Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier,
+                    "https://tools.ietf.org/html/rfc9110#section-15.6.4"),
+                    statusCode: 503, contentType: "application/problem+json");
+        }).Produces<HealthResponse>().Produces<HealthProblem>(503, "application/problem+json");
     }
 }
