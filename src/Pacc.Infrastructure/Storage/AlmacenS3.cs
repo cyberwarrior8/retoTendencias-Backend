@@ -32,8 +32,18 @@ public sealed class AlmacenS3(long tenant, IAmazonS3 cliente, string bucket) : I
             ContentType = "application/octet-stream"
         }, ct);
         var version = new VersionObjeto(objeto, resultado.VersionId, contenido.LongLength, hash);
-        if (await Verificar(version, ct) != EstadoObjeto.Disponible)
-            throw new IOException("Versión pendiente de conciliación");
+        EstadoObjeto estado;
+        try
+        {
+            estado = await Verificar(version, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            // El PUT ya se confirmó. Conservar su versión incluso si el cliente se desconecta.
+            throw new ConfirmacionPendiente(version, EstadoObjeto.Pendiente);
+        }
+        if (estado != EstadoObjeto.Disponible)
+            throw new ConfirmacionPendiente(version, estado);
         return version;
     }
 
