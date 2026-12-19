@@ -11216,7 +11216,7 @@
           "Compras"
         ],
         "summary": "Registrar una orden o un contrato en el expediente",
-        "description": "Para una orden, omita origenId. Para un contrato, indique el registro de la orden. Número único por institución y tipo. Importe con dos decimales, cantidad con hasta cuatro y fecha del ejercicio. Reutilice el mismo UUID y cuerpo si se pierde la respuesta.",
+        "description": "Para una orden, envíe origenId con valor null. Para un contrato, indique el registro de la orden. Número único por institución y tipo. Importe con dos decimales, cantidad con hasta cuatro y fecha del ejercicio. Reutilice el mismo UUID y cuerpo si se pierde la respuesta.",
         "operationId": "RegistrarEjecucionCompra",
         "parameters": [
           {

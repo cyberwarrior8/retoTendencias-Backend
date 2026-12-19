@@ -4,7 +4,7 @@ namespace Pacc.Application.Procurement.Contracts;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RegistrarEjecucion(long ExpedienteId, string Tipo, string Numero, long? OrigenId,
-    string Moneda, string Importe, string? Cantidad, DateOnly Fecha, Guid ReferenciaOperacion);
+    string Moneda, string Importe, string? Cantidad, [property: JsonRequired] DateOnly Fecha, Guid ReferenciaOperacion);
 
 public sealed record RegistroEjecucion(long RegistroId, long SolicitudId, long ExpedienteId,
     string Tipo, string Numero, long? OrigenId, string Moneda, string Importe, string? Cantidad,
