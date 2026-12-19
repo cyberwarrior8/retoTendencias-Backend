@@ -1,0 +1,143 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Text.RegularExpressions;
+using ClosedXML.Excel;
+using Microsoft.VisualBasic.FileIO;
+using Pacc.Application.Catalog.Contracts;
+
+namespace Pacc.Infrastructure.Catalog;
+
+public static class Plantilla
+{
+    public const string Version = "PACC-CAT-V1";
+    public const int MaxBytes = 5_000_000;
+    private static readonly string[] Campos = ["version_plantilla", "codigo_insumo", "nombre_insumo",
+        "descripcion_tecnica", "codigo_unspsc", "codigo_auxiliar", "codigo_unidad",
+        "precio_referencia", "estado", "vigente_desde"];
+
+    public static List<FilaInsumo> Leer(string archivo, byte[] datos)
+    {
+        if (datos.Length is 0 or > MaxBytes)
+            throw Error("TAMANO_INVALIDO");
+        try
+        {
+            return Validar(Path.GetExtension(archivo).ToLowerInvariant() switch
+            {
+                ".csv" => Csv(datos),
+                ".xlsx" => Excel(datos),
+                _ => throw Error("FORMATO_INVALIDO")
+            });
+        }
+        catch (CargaInvalida) { throw; }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+        {
+            throw Error("ARCHIVO_INVALIDO");
+        }
+    }
+
+    private static CargaInvalida Error(string codigo, int fila = 1, string campo = "archivo") =>
+        new(new ErrorCatalogo(fila, campo, codigo));
+
+    private static IEnumerable<(int, string[])> Csv(byte[] datos)
+    {
+        var texto = new UTF8Encoding(false, true).GetString(datos).TrimStart('\uFEFF');
+        using var parser = new TextFieldParser(new StringReader(texto)) { TrimWhiteSpace = false };
+        parser.SetDelimiters(",");
+        while (!parser.EndOfData)
+        {
+            int fila = (int)parser.LineNumber;
+            yield return (fila, parser.ReadFields()!);
+        }
+    }
+
+    private static IEnumerable<(int, string[])> Excel(byte[] datos)
+    {
+        using var stream = new MemoryStream(datos);
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, true))
+            if (zip.Entries.Sum(e => e.Length) > 50_000_000)
+                throw Error("TAMANO_INVALIDO");
+        stream.Position = 0;
+        using var libro = new XLWorkbook(stream);
+        var hoja = libro.Worksheet("Insumos");
+        var control = libro.Worksheets.FirstOrDefault(h => h.Name == "Control");
+        if (control != null && (control.Cell("A1").HasFormula || control.Cell("B1").HasFormula ||
+            control.Cell("A1").GetString() != Campos[0] || control.Cell("B1").GetString() != Version))
+            throw Error("PLANTILLA_VERSION_NO_SOPORTADA", 1, Campos[0]);
+
+        bool corta = control != null && hoja.Cell("A1").GetString() == Campos[1];
+        int ancho = corta ? 9 : 10;
+        if (hoja.LastColumnUsed()?.ColumnNumber() > ancho)
+            throw Error("CABECERA_INVALIDA");
+        foreach (var row in hoja.RowsUsed())
+        {
+            int fila = row.RowNumber();
+            var valores = new string[10];
+            for (int i = 0; i < 10; i++)
+            {
+                if (corta && i == 0)
+                {
+                    valores[0] = fila == 1 ? Campos[0] : Version;
+                    continue;
+                }
+                var cell = row.Cell(i + (corta ? 0 : 1));
+                if (cell.HasFormula)
+                    throw Error("FORMULA_NO_PERMITIDA", fila, Campos[i]);
+                valores[i] = cell.Value.ToString(CultureInfo.InvariantCulture);
+            }
+            if (control != null && fila > 1 && valores[0] != Version)
+                throw Error("PLANTILLA_VERSION_CONFLICTO", fila, Campos[0]);
+            yield return (fila, valores);
+        }
+    }
+
+    private static List<FilaInsumo> Validar(IEnumerable<(int, string[])> entrada)
+    {
+        using var iter = entrada.GetEnumerator();
+        if (!iter.MoveNext() || iter.Current.Item1 != 1 || !iter.Current.Item2.SequenceEqual(Campos))
+            throw Error("CABECERA_INVALIDA");
+        var filas = new List<FilaInsumo>();
+        var errores = new List<ErrorCatalogo>();
+        var vistos = new HashSet<string>();
+        while (iter.MoveNext())
+        {
+            var (n, f) = iter.Current;
+            if (filas.Count == 5000)
+                throw Error("LIMITE_FILAS", n);
+            if (f.Length != 10)
+                throw Error("COLUMNAS_INVALIDAS", n);
+            if (f[0] != Version)
+                throw Error("PLANTILLA_VERSION_NO_SOPORTADA", n, Campos[0]);
+
+            void ValidarCampo(int i, bool ok, string code = "CAMPO_INVALIDO")
+            {
+                if (!ok)
+                    errores.Add(new(n, Campos[i], code, f[i]));
+            }
+
+            ValidarCampo(1, Regex.IsMatch(f[1], @"\A[A-Z0-9_-]{2,32}\z"));
+            ValidarCampo(1, vistos.Add(f[1]), "CODIGO_INSUMO_DUPLICADO");
+            ValidarCampo(2, f[2].Trim().Length >= 3 && f[2].Length <= 200);
+            ValidarCampo(3, f[3].Length <= 500);
+            foreach (int i in new[] { 2, 3 })
+                ValidarCampo(i, !Regex.IsMatch(f[i], @"^\s*[=+@-]"), "FORMULA_NO_PERMITIDA");
+            ValidarCampo(4, Regex.IsMatch(f[4], @"\A[0-9]{8}\z"));
+            ValidarCampo(5, Regex.IsMatch(f[5], @"\A[A-Z0-9.-]{2,20}\z"));
+            ValidarCampo(6, Regex.IsMatch(f[6], @"\A[A-Z0-9]{2,16}\z"));
+            bool precioOk = decimal.TryParse(f[7], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture,
+                out decimal precio);
+            ValidarCampo(7, precioOk && Regex.IsMatch(f[7], @"\A[0-9]+(\.[0-9]{1,2})?\z") &&
+                precio <= 9999999999999999.99m, "PRECIO_INVALIDO");
+            var estado = f[8].ToUpperInvariant();
+            ValidarCampo(8, estado is "ACTIVO" or "INACTIVO");
+            ValidarCampo(9, DateOnly.TryParseExact(f[9], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var desde));
+            filas.Add(new(n, f[1], f[2], f[3], f[4], f[5], f[6], precio, estado, desde));
+        }
+        if (errores.Count > 0)
+            throw new CargaInvalida(errores.ToArray());
+        if (filas.Count == 0)
+            throw Error("SIN_FILAS");
+        return filas;
+    }
+}
