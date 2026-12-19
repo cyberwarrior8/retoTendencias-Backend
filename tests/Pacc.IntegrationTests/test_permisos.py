@@ -74,6 +74,7 @@ class Permisos(unittest.TestCase):
         for role, actions in [("director", director + ["requerimientos.editar"]),
                               ("director", ["aprobaciones.aprobar_area"]), ("director", []),
                               ("consultor", read + read), ("consultor", ["usuarios.administrar"]),
+                              ("compras", ["compras.iniciar"]),
                               ("planificador", ["roles.administrar"]), ("plataforma", read)]:
             self.assertEqual(assign(planner, role, actions, 422)["code"], "PERMISOS_NO_DELEGABLES")
         self.assertEqual(self.request(target), planner)
@@ -107,6 +108,7 @@ class Permisos(unittest.TestCase):
         assigned = budget
         for role, permissions, read_drafts in [
                 ("auditor", ["requerimientos.consultar", "auditoria.consultar"], True),
+                ("compras", ["compras.consultar", "compras.iniciar"], False),
                 ("autoridad", ["planes.consultar", "planes.aprobar"], False)]:
             with self.subTest(rol=role):
                 assigned = assign(assigned, role, permissions)
@@ -144,7 +146,7 @@ class Permisos(unittest.TestCase):
         events = json.loads(db.sql("""SELECT json_agg(a ORDER BY evento_id) FROM pacc.evento_auditoria a
                                     WHERE entidad='permisos'"""))
         self.assertEqual([row["posterior"]["rol"] for row in events],
-                         ["director", "consultor", "presupuesto", "auditor", "autoridad", "consultor", "sin_rol"])
+                         ["director", "consultor", "presupuesto", "auditor", "compras", "autoridad", "consultor", "sin_rol"])
         for event in events:
             self.assertEqual((event["tenant_id"], event["clave"], event["sujeto"]),
                              (101, str(planner["id"]), admin["sujeto"]))
