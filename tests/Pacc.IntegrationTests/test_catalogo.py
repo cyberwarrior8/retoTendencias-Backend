@@ -85,7 +85,13 @@ class Catalogo(unittest.TestCase):
         self.request(ITEMS, 403, item, "POST", user="a")
         self.request(ITEMS, 400, item | {"tenantId": 202}, "POST")
         self.request(ITEMS, 422, item | {"nombre": "abc\0d"}, "POST")
+        for name in ("📦A", "📦" * 201):
+            invalid = self.request(ITEMS, 422, item | {"nombre": name}, "POST")
+            self.assertEqual(invalid["errores"], [{"fila": 2, "campo": "nombre_insumo",
+                                                  "codigo": "CAMPO_INVALIDO", "valor": name}])
+        self.request(ITEMS, 422, item | {"descripcionTecnica": "📦" * 501}, "POST")
         self.request(ITEMS, 422, item | {"precioReferencia": "1.234"}, "POST")
+        item.update(nombre="📦" * 200, descripcionTecnica="📦" * 500, referenciaOperacion="📦" * 128)
         first = self.request(ITEMS, 201, item, "POST")
         self.assertEqual(first, self.request(ITEMS, 201, item, "POST"))
         self.assertEqual(self.request(ITEMS, 409, item | {"referenciaOperacion": "otra"}, "POST")["code"],
@@ -102,6 +108,7 @@ class Catalogo(unittest.TestCase):
                          "REVISION_OBSOLETA")
         query = ITEMS + "?codigo=ins-0002&fecha="
         [current] = self.request(query + "2027-01-31", user="a")["items"]
+        self.assertEqual((current["nombre"], current["descripcionTecnica"]), (item["nombre"], item["descripcionTecnica"]))
         self.assertEqual((current["precioReferencia"], current["revision"], current["revisionActual"]),
                          (item["precioReferencia"], 1, 2))
         self.assertEqual(self.request(query + "2027-02-01")["total"], 0)
@@ -130,6 +137,9 @@ class Catalogo(unittest.TestCase):
         self.assertEqual(self.upload(FILE.replace(b"V1", b"V2"), 422)["code"], "PLANTILLA_VERSION_NO_SOPORTADA")
         self.assertEqual(self.upload(FILE.replace(b"0004", b"0003"), 422)["errores"][0]["codigo"],
                          "CODIGO_INSUMO_DUPLICADO")
+        short = self.upload(FILE.replace(b"Resma de papel", "📦A".encode(), 1), 422)
+        self.assertEqual(short["errores"], [{"fila": 2, "campo": "nombre_insumo",
+                                            "codigo": "CAMPO_INVALIDO", "valor": "📦A"}])
         invalid = self.upload(FILE.replace(b"RES", b"UND", 1), 422)
         self.assertEqual(invalid["nivel"], "fila")
         self.assertEqual(invalid["errores"], [{"fila": 2, "campo": "codigo_unidad",
