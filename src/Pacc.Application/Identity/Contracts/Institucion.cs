@@ -1,13 +1,14 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Pacc.Application.Identity.Contracts;
 
 public sealed record Institucion(long TenantId, string Codigo, string Nombre, string Dominio, bool Activa,
-    long EjercicioId, int Anio, string Moneda, Dictionary<string, string> Parametros, string? LogoPng, long Revision);
+    long EjercicioId, int Anio, string Moneda, Dictionary<string, JsonElement> Parametros, string? LogoPng, long Revision);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DatosInstitucion(string Codigo, string Nombre, string Dominio, int Anio, string Moneda,
-    Dictionary<string, string> Parametros, string? LogoPng, long? RevisionEsperada = null);
+    Dictionary<string, JsonElement> Parametros, [property: JsonRequired] string? LogoPng, long? RevisionEsperada = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EstadoInstitucion([property: JsonRequired] bool Activa, long RevisionEsperada);
