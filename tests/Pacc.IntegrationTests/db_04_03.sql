@@ -10,14 +10,14 @@ INSERT INTO pacc.periodo(tenant_id,ejercicio_id,desde,hasta,estado) VALUES (101,
     RETURNING periodo_id AS periodo \gset
 INSERT INTO pacc.requerimiento(tenant_id,ejercicio_id,requerimiento_id,periodo_id,departamento_id,creador)
     SELECT 101,1001,id,:periodo,11,'tecnico' FROM unnest(ARRAY['A','B','C','D']) id;
-CREATE FUNCTION pg_temp.cargar(id text, rev int, cantidad numeric,rubro text,estado text) RETURNS void
+CREATE FUNCTION pg_temp.cargar(id text, rev int, cantidad numeric,rubro text,estado text,precio numeric DEFAULT 10) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
     INSERT INTO pacc.revision_requerimiento(tenant_id,ejercicio_id,requerimiento_id,revision,numero_lineas,estado,sujeto)
         VALUES (101,1001,id,rev,1,estado,'tecnico');
     INSERT INTO pacc.linea_requerimiento(tenant_id,ejercicio_id,requerimiento_id,revision,linea_id,
         codigo_insumo,revision_insumo,rubro,precio_unitario,cantidad_t1,cantidad_t2,cantidad_t3,cantidad_t4)
-    VALUES (101,1001,id,rev,'00000000-0000-0000-0000-000000000001','HOJA',1,rubro,10,cantidad,
+    VALUES (101,1001,id,rev,'00000000-0000-0000-0000-000000000001','HOJA',1,rubro,precio,cantidad,
         CASE WHEN id='A' THEN 0.0005 ELSE 0 END,0,0);
 END $$;
 SELECT pg_temp.cargar('A',1,2,'R1','aprobado_presupuesto');
@@ -25,6 +25,16 @@ SELECT pg_temp.cargar('B',1,3,'R1','aprobado_presupuesto');
 SELECT pg_temp.cargar('C',1,3,'R1','borrador');
 SELECT pg_temp.cargar('D',1,1,'R2','aprobado_presupuesto');
 SELECT pacc.crear_version(101,1001,:periodo,'00000000-0000-0000-0000-000000000001','admin') AS v1 \gset
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+DO $$
+BEGIN
+    PERFORM pacc.crear_version(101,1001,(SELECT periodo_id FROM pacc.periodo WHERE tenant_id=101),
+        gen_random_uuid(),'admin');
+    RAISE EXCEPTION 'Se admitió una instantánea anterior al bloqueo';
+EXCEPTION WHEN feature_not_supported THEN NULL;
+END $$;
+ROLLBACK;
 
 -- Representa la FK estable que consumirá el expediente de compras.
 CREATE TABLE pacc.compra_prueba (
@@ -89,6 +99,28 @@ BEGIN
     END;
 END $$;
 DROP TABLE pacc.compra_prueba;
+
+-- Las dos líneas caben por separado. Probar tanto un solo grupo como dos grupos distintos.
+DO $$
+DECLARE
+    p bigint := (SELECT periodo_id FROM pacc.periodo WHERE tenant_id=101);
+    segundo text;
+BEGIN
+    PERFORM pg_temp.cargar('A',3,1,'R1','observado');
+    PERFORM pg_temp.cargar('C',3,1,'R1','aprobado_presupuesto',6000000000000000.00);
+    FOREACH segundo IN ARRAY ARRAY['R1','R2'] LOOP
+        BEGIN
+            PERFORM pg_temp.cargar('D',3,1,segundo,'aprobado_presupuesto',5000000000000000.00);
+            PERFORM pacc.crear_version(101,1001,p,gen_random_uuid(),'admin');
+            RAISE EXCEPTION 'Se aceptó el total fuera de rango';
+        EXCEPTION WHEN numeric_value_out_of_range THEN NULL;
+        END;
+    END LOOP;
+    IF (SELECT count(*) FROM pacc.version_plan)<>3 OR (SELECT count(*) FROM pacc.grupo_plan)<>9
+        OR (SELECT count(*) FROM pacc.origen_plan)<>12 THEN
+        RAISE EXCEPTION 'Quedaron aportes parciales';
+    END IF;
+END $$;
 
 \connect pacc pacc_app
 BEGIN;
