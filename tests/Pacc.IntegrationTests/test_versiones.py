@@ -1,23 +1,17 @@
 """BE-05-03 · ESC-029. Historial, composición, recuperación y referencias inmutables."""
-from concurrent.futures import ThreadPoolExecutor
-import json
-import time
 import unittest
-from urllib.error import HTTPError
-from urllib.request import Request
 
 from escenario_aprobacion import A, ADMIN, B, OTRO
-from escenario_consolidacion import EscenarioConsolidacion
+from escenario_publicacion import EscenarioPublicacion
 from test_cabeceras import operation
 from test_envio import CONTEXT, balances
-from test_oidc import dev
 
 PERIODS = "/api/v1/planes/periodos"
 
 
-class Versiones(EscenarioConsolidacion):
+class Versiones(EscenarioPublicacion):
     def test_versiones(self):
-        self.ejecutar("029_recuperacion", self.check_flow)
+        self.ejecutar("029_recuperacion", self.check_flow, ("030_publicacion",))
 
     def check_flow(self, db):
         self.assertEqual(self.request(ADMIN, 200, PERIODS), [])
@@ -43,7 +37,9 @@ class Versiones(EscenarioConsolidacion):
         [entry] = self.history()["versiones"]
         self.assertEqual((entry["versionId"], entry["estado"], entry["revision"],
                           entry["actual"], entry["publicadaVigente"]), (v1, "consolidado", 1, True, False))
-        self.publicar_ensayo(db, v1)
+        self.perfil(OTRO, "autoridad")
+        self.publicar_version(v1)
+        self.vincular_compra(db, v1)
         [published] = self.history()["versiones"]
         self.assertEqual((published["estado"], published["revision"], published["publicadaVigente"]),
                          ("publicado", 3, True))
@@ -191,77 +187,6 @@ class Versiones(EscenarioConsolidacion):
                 (1,'A-Cantidad',{10 // rev},{rev}),(2,'{"B" if rev == 1 else "C"}-Grupo',3,1),
                 ({rev + 2},'D-Composicion',4,1),(5,'E-Monto',{1 + rev},1)) d(n,rubro,precio,cantidad);
             COMMIT;""")
-
-    def publicar_ensayo(self, db, version):
-        # FK de publicación vigente y expediente de compra de ensayo, previos a BE-05-04 y BE-06-02.
-        db.sql(f"""CREATE TABLE pacc.publicacion_ensayo (
-                tenant_id bigint, version_id bigint, PRIMARY KEY(tenant_id,version_id),
-                FOREIGN KEY (tenant_id,version_id) REFERENCES pacc.version_plan);
-            CREATE TABLE pacc.expediente_ensayo (
-                tenant_id bigint,version_id bigint,grupo_id bigint,proceso text,expediente text,
-                FOREIGN KEY (tenant_id,version_id,grupo_id) REFERENCES pacc.grupo_plan,
-                FOREIGN KEY (tenant_id,version_id) REFERENCES pacc.publicacion_ensayo);
-            INSERT INTO pacc.publicacion_ensayo VALUES (101,{version});
-            INSERT INTO pacc.expediente_ensayo SELECT tenant_id,version_id,grupo_id,'P1','E1'
-            FROM pacc.grupo_plan WHERE tenant_id=101 AND version_id={version} AND departamento_id=11
-                AND rubro='Oficina' AND codigo_unidad='RES' AND codigo_auxiliar='211101' AND trimestre=1;
-            ALTER TABLE pacc.publicacion_ensayo ENABLE ROW LEVEL SECURITY;
-            CREATE POLICY ambito ON pacc.publicacion_ensayo FOR SELECT TO pacc_app
-                USING (tenant_id IN (SELECT tenant_id FROM pacc.institucion));
-            GRANT SELECT ON pacc.publicacion_ensayo TO pacc_app;
-            CREATE OR REPLACE VIEW pacc.estado_version WITH (security_invoker=true) AS
-                SELECT tenant_id,ejercicio_id,periodo_id,version_id,
-                    CASE WHEN s.version_id IS NULL THEN 'consolidado' ELSE 'publicado' END AS estado,
-                    CASE WHEN s.version_id IS NULL THEN 1 ELSE 3 END::bigint AS revision,
-                    s.version_id IS NOT NULL AS publicada_vigente
-                FROM pacc.version_plan v LEFT JOIN pacc.publicacion_ensayo s USING (tenant_id,version_id);""")
-
-    @staticmethod
-    def links(db):
-        return db.sql("""SELECT s.version_id,c.proceso,c.expediente,c.grupo_id,o.requerimiento_id,o.linea_id,
-            o.revision,o.trimestre,o.importe FROM pacc.publicacion_ensayo s
-            JOIN pacc.expediente_ensayo c USING (tenant_id,version_id)
-            JOIN pacc.origen_plan o USING (tenant_id,version_id,grupo_id) ORDER BY o.linea_id""")
-
-    def compete(self, db, path, first, second):
-        barrier = f"""BEGIN;
-            SELECT FROM pacc.periodo WHERE tenant_id=101 AND periodo_id={self.draft["periodoId"]} FOR UPDATE;
-            SELECT pg_advisory_xact_lock(2905,3);
-            DO $$
-            DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
-            BEGIN
-                LOOP
-                    PERFORM pg_stat_clear_snapshot();
-                    EXIT WHEN (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
-                        AND usename='pacc_app' AND wait_event_type='Lock'
-                        AND query LIKE '%pacc.recuperar_plan(%')=2;
-                    IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'Faltó el solapamiento'; END IF;
-                    PERFORM pg_sleep(0.02);
-                END LOOP;
-            END $$;
-            COMMIT;"""
-
-        def post(data):
-            req = Request(self.base + path, method="POST", headers={
-                "Authorization": "Bearer " + self.tokens[ADMIN], "Content-Type": "application/json"
-            }, data=json.dumps(data).encode())
-            try:
-                response = dev.HTTP.open(req, timeout=12)
-            except HTTPError as error:
-                response = error
-            with response:
-                return response.status, json.load(response)
-
-        with ThreadPoolExecutor(3) as pool:
-            lock = pool.submit(db.sql, barrier, "postgres")
-            deadline = time.monotonic() + 5
-            while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
-                    AND classid=2905 AND objid=3 AND granted)""") != "t":
-                self.assertLess(time.monotonic(), deadline)
-                time.sleep(0.03)
-            results = sorted(pool.map(post, [first, second]), key=lambda item: item[0])
-            lock.result()
-            return results
 
 
 if __name__ == "__main__":
