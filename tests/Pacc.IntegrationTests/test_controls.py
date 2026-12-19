@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from urllib.error import URLError
 
 from test_oidc import ROOT, SESSION, dev, get, keycloak, server, sign_in, sync_playwright
 import pyotp
@@ -72,8 +73,13 @@ class Controls(unittest.TestCase):
                 else:
                     self.fail("TLS 1.3 no disponible")
                 context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_2
-                with self.assertRaises(OSError):
+                with self.assertRaises(URLError) as rejected:
                     client.open(url + "/health", timeout=3)
+                self.assertIsInstance(rejected.exception.reason, ssl.SSLError)
+                self.assertIn("PROTOCOL_VERSION", rejected.exception.reason.reason)
+                context.maximum_version = context.minimum_version = ssl.TLSVersion.TLSv1_3
+                with client.open(url + "/health", timeout=3) as response:
+                    self.assertEqual(json.load(response), {"status": "alive"})
             finally:
                 api.terminate()
                 api.wait(timeout=10)
