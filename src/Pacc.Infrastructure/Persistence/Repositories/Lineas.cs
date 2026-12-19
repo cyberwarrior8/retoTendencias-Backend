@@ -12,12 +12,12 @@ namespace Pacc.Infrastructure.Persistence.Repositories;
 
 public sealed class Lineas(BaseInstitucional db) : ILineas
 {
-    private static readonly JsonSerializerOptions Nombres = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    internal static readonly JsonSerializerOptions Nombres = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     public Task<DetalleBorrador> ConsultarAsync(SesionAutorizada actor, string id, Guid? referencia, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, (cn, tx, token) => Leer(cn, tx, actor, id, referencia, token), ct);
 
-    private static async Task<DetalleBorrador> Leer(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
+    internal static async Task<DetalleBorrador> Leer(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
         string id, Guid? referencia, CancellationToken ct)
     {
         // El orden del último reemplazo también se conserva tras un cambio de cabecera.
@@ -99,20 +99,22 @@ public sealed class Lineas(BaseInstitucional db) : ILineas
             }
             catch (PostgresException ex)
             {
-                throw ex.SqlState switch
-                {
-                    "PL001" => new FalloOperacion(422, "LINEA_NO_DISPONIBLE", ex.ColumnName,
-                        "Conserve solo los identificadores que pertenecen al borrador."),
-                    "PL002" => new FalloOperacion(422, "INSUMO_INACTIVO", ex.ColumnName,
-                        "El insumo no está disponible en el catálogo vigente. Seleccione otro."),
-                    "PL003" => new FalloOperacion(409, "INSUMO_ACTUALIZADO", ex.ColumnName,
-                        "El insumo cambió. Actualice la selección y confirme sus atributos."),
-                    "PL004" => new FalloOperacion(422, "DERIVADO_DISCREPANTE", ex.ColumnName,
-                        "Use los códigos vigentes del catálogo."),
-                    "22003" => new FalloOperacion(422, "MONTO_FUERA_DE_RANGO", "lineas",
-                        "Revise el cálculo de los importes."),
-                    _ => Cabeceras.Fallo(ex)
-                };
+                throw Fallo(ex);
             }
         }, ct);
+
+    internal static Exception Fallo(PostgresException ex) => ex.SqlState switch
+    {
+        "PL001" => new FalloOperacion(422, "LINEA_NO_DISPONIBLE", ex.ColumnName,
+            "Conserve solo los identificadores que pertenecen al borrador."),
+        "PL002" => new FalloOperacion(422, "INSUMO_INACTIVO", ex.ColumnName,
+            "El insumo no está disponible en el catálogo vigente. Seleccione otro."),
+        "PL003" => new FalloOperacion(409, "INSUMO_ACTUALIZADO", ex.ColumnName,
+            "El insumo cambió. Actualice la selección y confirme sus atributos."),
+        "PL004" => new FalloOperacion(422, "DERIVADO_DISCREPANTE", ex.ColumnName,
+            "Use los códigos vigentes del catálogo."),
+        "22003" => new FalloOperacion(422, "MONTO_FUERA_DE_RANGO", "lineas",
+            "Revise el cálculo de los importes."),
+        _ => Cabeceras.Fallo(ex)
+    };
 }

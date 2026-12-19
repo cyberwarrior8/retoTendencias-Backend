@@ -10,6 +10,7 @@ internal static class CabeceraEndpoints
 
     internal static void MapCabeceras(this WebApplication app)
     {
+        app.MapImportaciones();
         var group = app.MapGroup(Path).RequireAuthorization().WithTags("Requerimientos");
         group.MapGet("/{id}/lineas", (string id, HttpContext http, AdministrarLineas servicio, CancellationToken ct) =>
             servicio.ConsultarAsync(http.Sesion(), id, null, ct))

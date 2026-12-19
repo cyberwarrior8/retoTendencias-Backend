@@ -2997,6 +2997,612 @@
         ]
       }
     },
+    "/api/v1/requerimientos/{id}/importaciones/prevalidar": {
+      "post": {
+        "tags": [
+          "Requerimientos"
+        ],
+        "summary": "Comprobar el archivo y mostrar el reemplazo propuesto sin guardar",
+        "description": "Cuerpo binario PACC-REQ-V1. Formato csv o xlsx, hasta 5 000 000 bytes y 5 000 filas. La hoja Lineas declara la versión por fila o en Control. El ejercicio pertenece al borrador. Revisar lineasAnteriores antes de enviar confirmarReemplazo=true. Se sustituyen todas las líneas.",
+        "operationId": "PrevalidarRequerimiento",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionEsperada",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "referenciaOperacion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formato",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              },
+              "example": "version_plantilla,codigo_insumo,rubro,descripcion_tecnica,precio_unitario,cantidad_t1,cantidad_t2,cantidad_t3,cantidad_t4\nPACC-REQ-V1,PAPEL,Oficina,Resma,10.01,0.5,1.5,0,0\n"
+            },
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoImportacion"
+                },
+                "example": {
+                  "referenciaOperacion": "45190ef4-9b29-4b08-941b-849f37251c5a",
+                  "formato": "csv",
+                  "versionPlantilla": "PACC-REQ-V1",
+                  "estrategia": "REEMPLAZO_TOTAL",
+                  "estado": "VALIDADO",
+                  "requerimientoId": "8497375a-715c-4baa-9bc3-620d4c4c68ce",
+                  "ejercicioId": 1001,
+                  "anio": 2026,
+                  "periodoId": 1,
+                  "revisionEsperada": 2,
+                  "revision": null,
+                  "moneda": "DOP",
+                  "lineasAnteriores": 1,
+                  "validadas": 1,
+                  "confirmadas": 0,
+                  "montoAnual": "20.03",
+                  "huellaValidacion": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "filas": [
+                    {
+                      "fila": 2,
+                      "estado": "VALIDADA",
+                      "lineaId": null,
+                      "codigoInsumo": "PAPEL",
+                      "revisionInsumo": 1,
+                      "nombreInsumo": "Resma blanca",
+                      "codigoUnspsc": "14111507",
+                      "codigoAuxiliar": "211101",
+                      "codigoUnidad": "RES",
+                      "importeAnual": "20.03"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaImportacion"
+                },
+                "example": {
+                  "status": 422,
+                  "code": "FILAS_INVALIDAS",
+                  "title": "Revise las filas indicadas. Ninguna se aplicó.",
+                  "correlationId": "ejemplo",
+                  "estado": "RECHAZADO",
+                  "confirmadas": 0,
+                  "nivel": "fila",
+                  "filasValidadas": [],
+                  "errores": [
+                    {
+                      "fila": 2,
+                      "campo": "cantidad_t2",
+                      "codigo": "CELDA_ERROR",
+                      "valor": "#REF!"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/requerimientos/{id}/importaciones": {
+      "post": {
+        "tags": [
+          "Requerimientos"
+        ],
+        "summary": "Confirmar el reemplazo atómico con la misma referencia, revisión, huella y archivo",
+        "description": "Cuerpo binario PACC-REQ-V1. Formato csv o xlsx, hasta 5 000 000 bytes y 5 000 filas. La hoja Lineas declara la versión por fila o en Control. El ejercicio pertenece al borrador. Revisar lineasAnteriores antes de enviar confirmarReemplazo=true. Se sustituyen todas las líneas.",
+        "operationId": "ImportarRequerimiento",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionEsperada",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "referenciaOperacion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formato",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "huellaValidacion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmarReemplazo",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              },
+              "example": "version_plantilla,codigo_insumo,rubro,descripcion_tecnica,precio_unitario,cantidad_t1,cantidad_t2,cantidad_t3,cantidad_t4\nPACC-REQ-V1,PAPEL,Oficina,Resma,10.01,0.5,1.5,0,0\n"
+            },
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoImportacion"
+                },
+                "example": {
+                  "referenciaOperacion": "45190ef4-9b29-4b08-941b-849f37251c5a",
+                  "formato": "csv",
+                  "versionPlantilla": "PACC-REQ-V1",
+                  "estrategia": "REEMPLAZO_TOTAL",
+                  "estado": "CONFIRMADO",
+                  "requerimientoId": "8497375a-715c-4baa-9bc3-620d4c4c68ce",
+                  "ejercicioId": 1001,
+                  "anio": 2026,
+                  "periodoId": 1,
+                  "revisionEsperada": 2,
+                  "revision": 3,
+                  "moneda": "DOP",
+                  "lineasAnteriores": 1,
+                  "validadas": 1,
+                  "confirmadas": 1,
+                  "montoAnual": "20.03",
+                  "huellaValidacion": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "filas": [
+                    {
+                      "fila": 2,
+                      "estado": "CONFIRMADA",
+                      "lineaId": "00548c9f-0d24-49d3-a894-7dfc30e3bb28",
+                      "codigoInsumo": "PAPEL",
+                      "revisionInsumo": 1,
+                      "nombreInsumo": "Resma blanca",
+                      "codigoUnspsc": "14111507",
+                      "codigoAuxiliar": "211101",
+                      "codigoUnidad": "RES",
+                      "importeAnual": "20.03"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaImportacion"
+                },
+                "example": {
+                  "status": 422,
+                  "code": "FILAS_INVALIDAS",
+                  "title": "Revise las filas indicadas. Ninguna se aplicó.",
+                  "correlationId": "ejemplo",
+                  "estado": "RECHAZADO",
+                  "confirmadas": 0,
+                  "nivel": "fila",
+                  "filasValidadas": [],
+                  "errores": [
+                    {
+                      "fila": 2,
+                      "campo": "cantidad_t2",
+                      "codigo": "CELDA_ERROR",
+                      "valor": "#REF!"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/requerimientos/{id}/importaciones/{referencia}": {
+      "get": {
+        "tags": [
+          "Requerimientos"
+        ],
+        "summary": "Recuperar el lote confirmado por el mismo usuario en el departamento autorizado",
+        "operationId": "ConsultarImportacionRequerimiento",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "referencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoImportacion"
+                },
+                "example": {
+                  "referenciaOperacion": "45190ef4-9b29-4b08-941b-849f37251c5a",
+                  "formato": "csv",
+                  "versionPlantilla": "PACC-REQ-V1",
+                  "estrategia": "REEMPLAZO_TOTAL",
+                  "estado": "CONFIRMADO",
+                  "requerimientoId": "8497375a-715c-4baa-9bc3-620d4c4c68ce",
+                  "ejercicioId": 1001,
+                  "anio": 2026,
+                  "periodoId": 1,
+                  "revisionEsperada": 2,
+                  "revision": 3,
+                  "moneda": "DOP",
+                  "lineasAnteriores": 1,
+                  "validadas": 1,
+                  "confirmadas": 1,
+                  "montoAnual": "20.03",
+                  "huellaValidacion": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "filas": [
+                    {
+                      "fila": 2,
+                      "estado": "CONFIRMADA",
+                      "lineaId": "00548c9f-0d24-49d3-a894-7dfc30e3bb28",
+                      "codigoInsumo": "PAPEL",
+                      "revisionInsumo": 1,
+                      "nombreInsumo": "Resma blanca",
+                      "codigoUnspsc": "14111507",
+                      "codigoAuxiliar": "211101",
+                      "codigoUnidad": "RES",
+                      "importeAnual": "20.03"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/requerimientos/{id}/lineas": {
       "get": {
         "tags": [
@@ -8158,6 +8764,34 @@
           }
         }
       },
+      "ErrorImportacion": {
+        "required": [
+          "fila",
+          "campo",
+          "codigo"
+        ],
+        "type": "object",
+        "properties": {
+          "fila": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "campo": {
+            "type": "string"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "valor": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
       "EstadoInstitucion": {
         "required": [
           "activa",
@@ -8199,6 +8833,67 @@
           }
         },
         "additionalProperties": false
+      },
+      "FilaImportada": {
+        "required": [
+          "fila",
+          "estado",
+          "lineaId",
+          "codigoInsumo",
+          "revisionInsumo",
+          "nombreInsumo",
+          "codigoUnspsc",
+          "codigoAuxiliar",
+          "codigoUnidad",
+          "importeAnual"
+        ],
+        "type": "object",
+        "properties": {
+          "fila": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "lineaId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "codigoInsumo": {
+            "type": "string"
+          },
+          "revisionInsumo": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "nombreInsumo": {
+            "type": "string"
+          },
+          "codigoUnspsc": {
+            "type": "string"
+          },
+          "codigoAuxiliar": {
+            "type": "string"
+          },
+          "codigoUnidad": {
+            "type": "string"
+          },
+          "importeAnual": {
+            "type": "string"
+          }
+        }
       },
       "FuenteCaptura": {
         "required": [
@@ -8987,6 +9682,70 @@
           }
         }
       },
+      "ProblemaImportacion": {
+        "required": [
+          "status",
+          "code",
+          "title",
+          "correlationId",
+          "estado",
+          "confirmadas",
+          "nivel",
+          "filasValidadas",
+          "errores"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "confirmadas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nivel": {
+            "type": "string"
+          },
+          "filasValidadas": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "errores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorImportacion"
+            }
+          }
+        }
+      },
       "ProyectoCaptura": {
         "required": [
           "proyectoId",
@@ -9144,6 +9903,130 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RevisionInsumo"
+            }
+          }
+        }
+      },
+      "ResultadoImportacion": {
+        "required": [
+          "referenciaOperacion",
+          "formato",
+          "versionPlantilla",
+          "estrategia",
+          "estado",
+          "requerimientoId",
+          "ejercicioId",
+          "anio",
+          "periodoId",
+          "revisionEsperada",
+          "revision",
+          "moneda",
+          "lineasAnteriores",
+          "validadas",
+          "confirmadas",
+          "montoAnual",
+          "huellaValidacion",
+          "filas"
+        ],
+        "type": "object",
+        "properties": {
+          "referenciaOperacion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "formato": {
+            "type": "string"
+          },
+          "versionPlantilla": {
+            "type": "string"
+          },
+          "estrategia": {
+            "type": "string"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "requerimientoId": {
+            "type": "string"
+          },
+          "ejercicioId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "anio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "periodoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "revisionEsperada": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "lineasAnteriores": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "validadas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "confirmadas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "montoAnual": {
+            "type": "string"
+          },
+          "huellaValidacion": {
+            "type": "string"
+          },
+          "filas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilaImportada"
             }
           }
         }

@@ -36,6 +36,42 @@ internal static class EjemplosCabecera
         editar.Responses["409"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(
             ApiProblem.Create(409, "ejemplo", new Dictionary<string, string[]> { ["revisionEsperada"] = ["Consulte la revisión vigente."] }), json);
         Lineas(doc, id);
+        Importaciones(doc, id);
+    }
+
+    private static void Importaciones(OpenApiDocument doc, string id)
+    {
+        var referencia = Guid.Parse("45190ef4-9b29-4b08-941b-849f37251c5a");
+        var fila = new FilaImportada(2, "VALIDADA", null, "PAPEL", 1, "Resma blanca", "14111507", "211101", "RES", "20.03");
+        var previa = new ResultadoImportacion(referencia, "csv", "PACC-REQ-V1", "REEMPLAZO_TOTAL",
+            "VALIDADO", id, 1001, 2026, 1, 2, null, "DOP", 1, 1, 0, "20.03", new string('A', 64), [fila]);
+        var guardada = previa with
+        {
+            Estado = "CONFIRMADO",
+            Revision = 3,
+            Confirmadas = 1,
+            Filas = [fila with { Estado = "CONFIRMADA", LineaId = Guid.Parse("00548c9f-0d24-49d3-a894-7dfc30e3bb28") }]
+        };
+        foreach (string sufijo in new[] { "/prevalidar", "", "/{referencia}" })
+        {
+            var operacion = doc.Paths[ImportacionEndpoints.Ruta + sufijo].Operations!.Values.Single();
+            operacion.Responses!["200"].Content!.Values.Single().Example =
+                JsonSerializer.SerializeToNode(sufijo == "/prevalidar" ? previa : guardada, JsonSerializerOptions.Web);
+            if (operacion.RequestBody == null)
+                continue;
+            foreach (var (tipo, media) in operacion.RequestBody.Content!)
+            {
+                if (tipo == "text/csv")
+                    media.Example = "version_plantilla,codigo_insumo,rubro,descripcion_tecnica,precio_unitario," +
+                        "cantidad_t1,cantidad_t2,cantidad_t3,cantidad_t4\nPACC-REQ-V1,PAPEL,Oficina,Resma,10.01,0.5,1.5,0,0\n";
+                else
+                    media.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+            }
+            operacion.Responses["422"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(
+                new ProblemaImportacion(422, "FILAS_INVALIDAS", "Revise las filas indicadas. Ninguna se aplicó.",
+                    "ejemplo", "RECHAZADO", 0, "fila", [], [new(2, "cantidad_t2", "CELDA_ERROR", "#REF!")]),
+                JsonSerializerOptions.Web);
+        }
     }
 
     private static void Lineas(OpenApiDocument doc, string id)

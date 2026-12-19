@@ -51,6 +51,8 @@ internal static class Persistencia
         builder.Services.AddScoped<AdministrarCabeceras>();
         builder.Services.AddScoped<ILineas, Lineas>();
         builder.Services.AddScoped<AdministrarLineas>();
+        builder.Services.AddScoped<IImportaciones, Importaciones>();
+        builder.Services.AddScoped<ImportarLineas>();
         builder.Services.AddScoped<ICatalogo, Catalogo>();
         builder.Services.AddScoped<IImportadorCatalogo, ImportadorCatalogo>();
         builder.Services.AddScoped<AdministrarCatalogo>();

@@ -27,13 +27,14 @@ def operation(data, **patch):
 class EscenarioBorrador(unittest.TestCase):
     request = test_periodos.Periodos.request
 
-    def ejecutar(self, migration, check):
+    def ejecutar(self, migration, check, dependientes=()):
         accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", "plataforma": "PLATFORM"}
         passwords = {k: secrets.token_hex(24) for k in accounts.values()}
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
             folder = Path(tmp)
             migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
-            for name in (migration + ".down.sql", migration + ".sql"):
+            series = (migration, *dependientes)
+            for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
             db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))
             with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=240)) as issuer, \
