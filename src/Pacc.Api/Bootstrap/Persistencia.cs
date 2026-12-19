@@ -20,6 +20,7 @@ using Pacc.Application.Planning.Ports;
 using Pacc.Application.Reporting.Ports;
 using Pacc.Application.Reporting.Queries;
 using Pacc.Infrastructure.Catalog;
+using Pacc.Infrastructure.Reporting;
 using Pacc.Infrastructure.Persistence;
 using Pacc.Infrastructure.Persistence.Repositories;
 
@@ -55,6 +56,8 @@ internal static class Persistencia
         builder.Services.AddScoped<IReportes, Reportes>();
         builder.Services.AddScoped<ConsultarPanel>();
         builder.Services.AddScoped<ConsultarCompras>();
+        builder.Services.AddScoped<ExportarCompras>();
+        builder.Services.AddSingleton<IArchivoReporte>(new ArchivoCompras(builder.Environment.IsDevelopment(), config["Reportes:Fuente"]));
         builder.Services.AddScoped<ISeguimiento, Seguimiento>();
         builder.Services.AddScoped<ConsultarSeguimiento>();
         builder.Services.AddScoped<IPresupuesto, Presupuesto>();

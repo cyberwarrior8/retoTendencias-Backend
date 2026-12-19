@@ -27,7 +27,20 @@ internal static class ReporteEndpoints
             .WithDescription("Una fila por documento en orden de fecha e ID. El proyecto debe estar entre los orígenes. " +
                 "Proveedor exacto y partida de la orden. Trimestre de fecha fiscal. Límite 1 a 100, 25 por defecto. " +
                 "Conserve filtros y corte ISO con zona para las páginas posteriores a la primera.");
-        foreach (var ruta in new[] { opciones, panel, compras })
+        var archivo = grupo.MapGet("/compras/exportar", async (long periodoId, long? departamentoId, int? trimestre,
+            string? moneda, string? corte, long? proyectoId, string? proveedor, long? partidaId, string? formato,
+            string? versionPlantilla, HttpContext http, ExportarCompras servicio, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "private, no-store";
+                http.Response.Headers.XContentTypeOptions = "nosniff";
+                var datos = await servicio.DescargarAsync(http.Sesion(), periodoId, departamentoId, trimestre, moneda,
+                    corte, proyectoId, proveedor, partidaId, formato, versionPlantilla, ct);
+                return Results.File(datos.Contenido, datos.Medio, datos.Nombre);
+            }).WithName("ExportarCompras").WithSummary("Descargar todas las filas del reporte al mismo corte")
+            .WithDescription("Corte y formato obligatorios. Use csv, xlsx, pdf o digecog (CSV de ensayo DIGECOG-DEMO-1 solo en desarrollo). " +
+                "Conserve los filtros. La paginación no afecta al archivo.")
+            .Produces<byte[]>(200, "text/csv", "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        foreach (var ruta in new[] { opciones, panel, compras, archivo })
             foreach (var estado in new[] { 400, 401, 403, 404, 409, 422, 500, 503 })
                 ruta.Produces<ApiProblem>(estado, "application/problem+json");
     }
