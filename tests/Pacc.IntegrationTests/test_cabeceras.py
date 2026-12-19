@@ -48,6 +48,8 @@ class EscenarioBorrador(unittest.TestCase):
                 series += tuple(name for name in ("031_procesos",) if name not in series)
             if "030_publicacion" in series and "032_dgcp" not in series:
                 series += ("032_dgcp",)
+            if "031_procesos" in series and "033_solicitudes" not in series:
+                series += ("033_solicitudes",)
             for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
             if "031_procesos" in series:

@@ -50,4 +50,31 @@ public sealed class GestionarProcesos(IProcesos procesos)
             throw new FalloOperacion(404);
         return procesos.ConsultarAsync(actor, id, referencia, ct);
     }
+
+    public Task<FichaCompra[]> ListarAsync(SesionAutorizada actor, CancellationToken ct)
+    {
+        Autorizar(actor);
+        return procesos.ListarAsync(actor, ct);
+    }
+
+    public Task<FichaCompra> SolicitudAsync(SesionAutorizada actor, long id, CancellationToken ct)
+    {
+        Autorizar(actor);
+        if (id <= 0)
+            throw new FalloOperacion(404);
+        return procesos.SolicitudAsync(actor, id, ct);
+    }
+
+    public Task<FichaCompra> GenerarAsync(SesionAutorizada actor, long procesoId, GenerarSolicitud datos, CancellationToken ct)
+    {
+        Autorizar(actor);
+        actor.Exigir("compras.iniciar", actor.TenantId, null);
+        if (procesoId <= 0)
+            throw new FalloOperacion(404);
+        if (datos.RevisionEsperada <= 0)
+            throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Indique la revisión del proceso.");
+        if (datos.ReferenciaOperacion == Guid.Empty)
+            throw new FalloOperacion(422, campo: "referenciaOperacion", detalle: "Indique un UUID de operación.");
+        return procesos.GenerarAsync(actor, procesoId, datos, ct);
+    }
 }

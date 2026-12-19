@@ -55,7 +55,8 @@ class Procesos(EscenarioCompras):
 
         # ESC-031. Dos UUID sobre la misma línea. El trimestre distinto de una misma línea sí es elegible.
         current = self.lineas()
-        self.assertEqual(self.oficina(current), first | {"elegible": False, "bloqueo": "PROCESO_ACTIVO"})
+        self.assertEqual(self.oficina(current), first | {"elegible": False, "bloqueo": "PROCESO_ACTIVO",
+                                                       "procesosActivos": [result["procesoId"]]})
         other = self.oficina(current, trimestre=2)
         self.assertTrue(other["elegible"])
         left, right = compra(other), compra(other, "DEMO-B")

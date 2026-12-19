@@ -26,7 +26,19 @@ internal static class CompraEndpoints
         var recibo = rutas.MapGet("/operaciones/{referencia:guid}", (Guid referencia, HttpContext http, GestionarProcesos servicio, CancellationToken ct) =>
             servicio.ConsultarAsync(http.Sesion(), null, referencia, ct)).WithName("ReciboProcesoCompra")
             .WithSummary("Consultar el recibo de una apertura propia");
-        foreach (var ruta in new[] { modalidades, lineas, iniciar, proceso, recibo })
+        var lista = rutas.MapGet("/procesos", (HttpContext http, GestionarProcesos servicio, CancellationToken ct) =>
+            servicio.ListarAsync(http.Sesion(), ct)).WithName("ListarProcesosCompra")
+            .WithSummary("Recuperar procesos y solicitudes, incluidos los expedientes pendientes de solicitud");
+        var generar = rutas.MapPost("/procesos/{id:long}/solicitud",
+            (long id, GenerarSolicitud datos, HttpContext http, GestionarProcesos servicio, CancellationToken ct) =>
+                servicio.GenerarAsync(http.Sesion(), id, datos, ct)).WithName("GenerarSolicitudCompra")
+            .WithSummary("Generar la única solicitud del proceso confirmado")
+            .WithDescription("Use la revisión del proceso y un UUID estable. Si se pierde la respuesta, consulte los " +
+                "procesos o repita la misma intención. Ante SOLICITUD_EXISTENTE, recupere el vínculo en la lista.");
+        var solicitud = rutas.MapGet("/solicitudes/{id:long}", (long id, HttpContext http, GestionarProcesos servicio, CancellationToken ct) =>
+            servicio.SolicitudAsync(http.Sesion(), id, ct)).WithName("ConsultarSolicitudCompra")
+            .WithSummary("Consultar solicitud, expediente, modalidad y línea de origen");
+        foreach (var ruta in new[] { modalidades, lineas, iniciar, proceso, recibo, lista, generar, solicitud })
             foreach (var estado in new[] { 400, 401, 403, 404, 409, 422, 500, 503 })
                 ruta.Produces<ApiProblem>(estado, "application/problem+json");
     }
