@@ -1,0 +1,149 @@
+"""BE-02-01. API real, Keycloak y PostgreSQL desechables."""
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request
+from local_db import database
+from test_oidc import ROOT, dev, keycloak, server, sign_in, sync_playwright
+
+ROUTE = "/api/v1/periodos"
+
+
+class Periodos(unittest.TestCase):
+    def request(self, account, expected, path=ROUTE, method="GET", data=None):
+        req = Request(self.base + path, method=method, headers={
+            "Authorization": "Bearer " + self.tokens[account],
+            "Content-Type": "application/json"
+        }, data=None if data is None else json.dumps(data).encode())
+        try:
+            response = dev.HTTP.open(req, timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            body = json.load(response)
+            self.assertEqual(response.status, expected, (path, method, body))
+            if expected >= 400:
+                self.assertEqual(response.headers.get_content_type(), "application/problem+json")
+                self.assertTrue(body["correlationId"])
+            return body
+
+    def test_esc_014_y_015(self):
+        accounts = {"planificador-a": "USER_A", "planificador-b": "USER_B", "admin-a": "ADMIN_A", "plataforma": "PLATFORM"}
+        passwords = {k: secrets.token_hex(24) for k in accounts.values()}
+        with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
+            folder = Path(tmp)
+            with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=240)) as issuer, \
+                    sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
+                directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf8"))
+                directory["emisor"] = issuer
+                grants = folder / "membresias.json"
+                grants.write_text(json.dumps(directory))
+                config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+                          "ConnectionStrings__Pacc": db.connection_string, "Oidc__MembershipsPath": str(grants),
+                          "NO_PROXY": "localhost,127.0.0.1"}
+                with server("Development", config) as self.base:
+                    self.tokens = {user: sign_in(browser, issuer, user, passwords[key])["access_token"]
+                                   for user, key in accounts.items()}
+                    browser.close()
+                    self.check_flow(db)
+
+    def check_flow(self, db):
+        admin, a, b = "admin-a", "planificador-a", "planificador-b"
+        migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
+        bajar = (migraciones / "014_periodos.down.sql").read_text(encoding="utf8")
+        subir = (migraciones / "014_periodos.sql").read_text(encoding="utf8")
+        db.sql(f"BEGIN;\n{bajar}\n{subir}\nCOMMIT;")
+        anio = int(db.sql("SELECT extract(year FROM clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')"))
+        ejercicio = 1001
+        if anio != 2026:
+            ejercicio = 11001
+            db.sql(f"INSERT INTO pacc.ejercicio(tenant_id,ejercicio_id,anio,moneda) VALUES(101,11001,{anio},'DOP')")
+        self.assertEqual(db.sql("""SET TIME ZONE 'Asia/Tokyo';
+            SELECT pacc.en_plazo('2027-01-01','2027-03-31','2027-04-01T03:59:59.999Z'),
+                   pacc.en_plazo('2027-01-01','2027-03-31','2027-04-01T04:00:00Z'),
+                   pacc.en_plazo('2027-01-01','2027-12-31','2027-01-01T03:59:59Z'),
+                   pacc.en_plazo('2027-01-01','2027-12-31','2027-01-01T04:00:00Z')"""), "t|f|f|t")
+        fiscal = self.request(admin, 200, ROUTE + "/ejercicios")
+        self.assertIn({"ejercicioId": ejercicio, "anio": anio, "moneda": "DOP"}, fiscal)
+        self.assertNotIn(2001, [f["ejercicioId"] for f in fiscal])
+        self.request("plataforma", 403)
+        self.request(admin, 404, ROUTE + "?ejercicioId=2001")
+        self.assertEqual(self.request(a, 200), [])
+        nuevo = {"ejercicioId": ejercicio, "desde": f"{anio}-01-01", "hasta": f"{anio}-12-31"}
+        self.request(a, 403, ROUTE, "POST", nuevo)
+        for cambio, status in [({"tenantId": 202}, 400), ({"ejercicioId": 2001}, 404),
+                               ({"desde": f"{anio}-04-01", "hasta": f"{anio}-03-31"}, 422),
+                               ({"desde": f"{anio+1}-02-01", "hasta": f"{anio+1}-12-31"}, 422)]:
+            self.request(admin, status, ROUTE, "POST", nuevo | cambio)
+        created = self.request(admin, 201, ROUTE, "POST", nuevo)
+        self.assertEqual((created["estado"], created["acciones"], created["tenantId"]), ("creado", ["abrir"], 101))
+        self.assertEqual(created["zonaHoraria"], "America/Santo_Domingo")
+        self.assertFalse(created["admiteCaptura"])
+        self.assertEqual(self.request(admin, 409, ROUTE, "POST", nuevo)["code"], "PERIODO_EXISTENTE")
+        self.assertEqual(self.request(admin, 200, ROUTE + f"?ejercicioId={ejercicio}"), [created])
+        pid = created["periodoId"]
+        url = ROUTE + "/" + str(pid)
+        self.request(b, 404, url)
+        self.assertEqual(self.request(b, 200), [])
+
+        def change(accion, revision, status=200, actor=admin):
+            return self.request(actor, status, url + "/estado", "PUT",
+                                {"accion": accion, "revisionEsperada": revision})
+
+        def guardar(permitido):
+            # Ensayo transaccional de captura previo a la tabla de requerimientos de DB-04-01.
+            resultado = db.sql(f"""
+                BEGIN;
+                DO $ctx$ BEGIN PERFORM pacc.fijar_contexto(101); END $ctx$;
+                CREATE TEMP TABLE borrador(periodo bigint);
+                DO $p$
+                BEGIN
+                    PERFORM pacc.exigir_periodo_abierto(101,{ejercicio},{pid});
+                    INSERT INTO borrador VALUES ({pid});
+                EXCEPTION WHEN SQLSTATE 'PP003' THEN NULL;
+                END $p$;
+                SELECT count(*) FROM borrador;
+                ROLLBACK;""", "pacc_app")
+            self.assertEqual(resultado, "1" if permitido else "0")
+
+        guardar(False)
+        self.assertEqual(change("cerrar", 1, 409)["code"], "TRANSICION_NO_DISPONIBLE")
+        change("abrir", 1, 403, a)
+        self.assertEqual(self.request(admin, 200, url), created)
+        opened = change("abrir", 1)
+        self.assertEqual(opened["acciones"], ["suspender", "cerrar"])
+        self.assertTrue(opened["admiteCaptura"])
+        self.assertEqual(self.request(a, 200, url)["acciones"], [])
+        guardar(True)
+        db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT fallo CHECK (entidad<>'periodo') NOT VALID")
+        self.assertEqual(change("suspender", 2, 503)["code"], "AUDITORIA_NO_DISPONIBLE")
+        db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT fallo")
+        self.assertEqual(self.request(admin, 200, url), opened)
+        self.assertEqual(change("suspender", 2)["estado"], "suspendido")
+        guardar(False)
+        self.assertEqual(change("cerrar", 2, 409)["code"], "REVISION_OBSOLETA")
+        self.assertEqual(change("reabrir", 3)["estado"], "abierto")
+        self.assertEqual(change("cerrar", 4)["estado"], "cerrado")
+        guardar(False)
+        self.assertEqual(change("reabrir", 5)["revision"], 6)
+        guardar(True)
+        self.assertEqual(db.sql("""SELECT string_agg(accion,',' ORDER BY revision) FROM pacc.evento_auditoria
+                                  WHERE entidad='periodo' AND tenant_id=101 AND revision=(posterior->>'revision')::bigint
+                                  AND sujeto='00000000-0000-4000-8000-000000000301'"""),
+                         "crear,abrir,suspender,reabrir,cerrar,reabrir")
+        concurrencia = Path(__file__).with_name("be_02_01_concurrencia.sql")
+        db.sql(concurrencia.read_text(encoding="utf8"), "postgres")
+        self.assertEqual(self.request(admin, 200, url)["estado"], "cerrado")
+        guardar(False)
+        with self.assertRaises(subprocess.CalledProcessError):
+            db.sql(f"BEGIN;\n{bajar}\nCOMMIT;")
+
+
+if __name__ == "__main__":
+    unittest.main()

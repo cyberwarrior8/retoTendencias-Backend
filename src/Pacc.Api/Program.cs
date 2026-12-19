@@ -18,6 +18,7 @@ app.MapSesion();
 app.MapInstituciones();
 app.MapUsuarios();
 app.MapOrganizacion();
+app.MapPeriodos();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
