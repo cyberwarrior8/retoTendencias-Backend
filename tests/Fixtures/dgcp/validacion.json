@@ -1,0 +1,13 @@
+{
+  "valido.json": {
+    "valido": true,
+    "error": null
+  },
+  "sin-codigo.json": {
+    "valido": false,
+    "error": {
+      "codigo": "CAMPO_REQUERIDO",
+      "campo": "origenes[0].codigoInsumo"
+    }
+  }
+}

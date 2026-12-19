@@ -46,6 +46,8 @@ class EscenarioBorrador(unittest.TestCase):
             if {"030_publicacion", "028_consulta_auditoria"}.intersection(series):
                 # Las claves foráneas de las compras apuntan a decisiones de publicación.
                 series += tuple(name for name in ("031_procesos",) if name not in series)
+            if "030_publicacion" in series and "032_dgcp" not in series:
+                series += ("032_dgcp",)
             for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
             if "031_procesos" in series:

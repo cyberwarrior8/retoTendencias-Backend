@@ -60,7 +60,8 @@
         "periodos.administrar",
         "planes.consultar",
         "planes.consolidar",
-        "planes.recuperar"
+        "planes.recuperar",
+        "planes.exportar_dgcp"
       ]
     },
     {
