@@ -58,6 +58,17 @@ internal static class ContractExample
                     BearerFormat = "JWT",
                     Description = "Solo ensayo. El servidor asocia sujeto, permiso de consulta e institución."
                 };
+                doc.Components.SecuritySchemes[Identidad.Scheme] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.Http,
+                    Scheme = "bearer",
+                    BearerFormat = "JWT",
+                    Description = "Access token OIDC de la SPA. La membresía se comprueba en el servidor."
+                };
+                doc.Paths[Identidad.Path].Operations![HttpMethod.Get].Security = [new OpenApiSecurityRequirement
+                {
+                    [new OpenApiSecuritySchemeReference(Identidad.Scheme, doc)] = []
+                }];
                 var get = doc.Paths[ContractEndpoints.Path].Operations![HttpMethod.Get];
                 get.Security = [new OpenApiSecurityRequirement
                 {

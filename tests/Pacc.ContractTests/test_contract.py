@@ -47,7 +47,7 @@ def get(base, path, bearer=None):
 
 
 @contextmanager
-def server(environment):
+def server(environment, overrides=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         base = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -56,7 +56,7 @@ def server(environment):
         "PaccLocalPassword": secrets.token_hex(24),
         "PaccContractKey": base64.b64encode(KEY).decode(),
         "Logging__LogLevel__Default": "Warning",
-    }
+    } | (overrides or {})
     with subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
                            "--urls", base], cwd=ROOT, env=env) as process:
         try:
@@ -89,6 +89,9 @@ class Contract(unittest.TestCase):
     def test_snapshot(self):
         self.assertEqual(self.document, json.loads(SNAPSHOT.read_text(encoding="utf-8")))
         self.assertEqual(self.operation["security"], [{"ContratoLocal": []}])
+        session = self.document["paths"]["/api/v1/sesion"]["get"]
+        self.assertEqual(session["security"], [{"PaccOidc": []}])
+        self.assertEqual(get(self.base, "/api/v1/sesion", token("planificador-a"))[0], 401)
 
     def check_response(self, path, bearer, expected):
         status, media, data = get(self.base, path, bearer)

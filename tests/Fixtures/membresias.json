@@ -1,0 +1,44 @@
+{
+  "emisor": "http://127.0.0.1:18080/realms/pacc",
+  "miembros": [
+    {
+      "sujeto": "00000000-0000-4000-8000-000000000101",
+      "tenantId": 101,
+      "institucion": "Institución A",
+      "rol": "planificador",
+      "departamentoId": 11,
+      "permisos": [
+        "sesion.consultar",
+        "requerimientos.consultar",
+        "requerimientos.editar"
+      ]
+    },
+    {
+      "sujeto": "00000000-0000-4000-8000-000000000202",
+      "tenantId": 202,
+      "institucion": "Institución B",
+      "rol": "planificador",
+      "departamentoId": 22,
+      "permisos": [
+        "sesion.consultar",
+        "requerimientos.consultar",
+        "requerimientos.editar"
+      ]
+    },
+    {
+      "sujeto": "00000000-0000-4000-8000-000000000301",
+      "tenantId": 101,
+      "institucion": "Institución A",
+      "rol": "administrador",
+      "departamentoId": null,
+      "permisos": [
+        "sesion.consultar",
+        "instituciones.consultar",
+        "instituciones.administrar",
+        "usuarios.administrar",
+        "organizacion.administrar",
+        "periodos.administrar"
+      ]
+    }
+  ]
+}

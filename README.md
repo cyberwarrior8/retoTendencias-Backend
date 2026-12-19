@@ -1,5 +1,7 @@
 # PACC · retoTendencias-Backend
 
+La [guía de identidad de SEC-01-01](docs/SEC-01-01.md) explica la sesión OIDC, las cuentas sintéticas, el permiso revocable y la prueba de integración. Si actualiza una copia existente, detenga el entorno con `python infra/dev.py down` antes de ejecutar `up` para que Keycloak importe los nuevos usuarios y la audiencia de la API.
+
 ## Arranque local de INF-01-01
 
 Desde la raíz del repositorio, con Git, Python 3.10+, SDK .NET 10 estable y Docker con Compose v2 o posterior en modo de contenedores Linux. Compruebe `docker info`, `docker compose version`, `python --version` y `dotnet --version`. El primer arranque necesita acceso a NuGet, Docker Hub, Quay y módulos de Go. Compilar MinIO puede tardar varios minutos.

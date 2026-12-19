@@ -29,25 +29,48 @@ def prepare():
             for key in keys:
                 file.write(f"{key}={secrets.token_hex(24)}\n")
     values = dict(line.split("=", 1) for line in ENV.read_text().splitlines())
+    if "ADMIN_A" not in values:
+        # Ampliar una copia existente conservando el proyecto y las claves de PostgreSQL.
+        values["ADMIN_A"] = secrets.token_hex(24)
+        prefix = "" if ENV.read_bytes().endswith(b"\n") else "\n"
+        with ENV.open("a") as file:
+            file.write(prefix + f"ADMIN_A={values['ADMIN_A']}\n")
     if any(not values.get(key) for key in keys):
         raise SystemExit("Configuración incompleta en .local/dev.env")
-    realm = {
+    (LOCAL / "pacc-realm.json").write_text(json.dumps(build_realm(values)))
+    return {key: values[key] for key in keys}
+
+
+def build_realm(values):
+    accounts = [
+        ("101", "planificador-a", "A", "planificador", "USER_A"),
+        ("202", "planificador-b", "B", "planificador", "USER_B"),
+        ("301", "admin-a", "A", "administrador", "ADMIN_A"),
+    ]
+    return {
         "realm": "pacc", "enabled": True, "sslRequired": "external",
         "clients": [{"clientId": "pacc-spa", "publicClient": True,
                      "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                      "redirectUris": ["http://localhost:5173/*"],
                      "webOrigins": ["http://localhost:5173"],
-                     "attributes": {"pkce.code.challenge.method": "S256"}}],
-        "roles": {"realm": [{"name": "planificador"}]},
-        "users": [{"username": f"planificador-{code.lower()}", "enabled": True,
-                   "email": f"planificador-{code.lower()}@example.invalid",
+                     "attributes": {"pkce.code.challenge.method": "S256",
+                                    "post.logout.redirect.uris": "http://localhost:5173/*"},
+                     "protocolMappers": [
+                         {"name": "pacc-api", "protocol": "openid-connect",
+                          "protocolMapper": "oidc-audience-mapper",
+                          "config": {"included.custom.audience": "pacc-api",
+                                     "access.token.claim": "true", "id.token.claim": "false"}}
+                     ]}],
+        "roles": {"realm": [{"name": "planificador"}, {"name": "administrador"}]},
+        "users": [{"id": f"00000000-0000-4000-8000-000000000{suffix}",
+                   "username": username, "enabled": True, "emailVerified": True,
+                   "email": f"{username}@example.invalid",
                    "firstName": "Demo", "lastName": code,
-                   "realmRoles": ["planificador"], "attributes": {"institucion": [code]},
+                   "realmRoles": [role], "attributes": {"institucion": [code]},
                    "credentials": [{"type": "password", "temporary": False,
-                                    "value": values["USER_" + code]}]} for code in "AB"]
+                                    "value": values[key]}]}
+                  for suffix, username, code, role, key in accounts]
     }
-    (LOCAL / "pacc-realm.json").write_text(json.dumps(realm))
-    return {key: values[key] for key in keys}
 
 
 def check_database():
@@ -112,6 +135,11 @@ def main():
     process = subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
                                 "--urls", BASE],
                                env=os.environ | {"PaccLocalPassword": values["PG_APP"],
+                                                 "DOTNET_ENVIRONMENT": "Development",
+                                                 "Oidc__Issuer": "http://127.0.0.1:18080/realms/pacc",
+                                                 "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+                                                 "Oidc__Origin": "http://localhost:5173",
+                                                 "Oidc__MembershipsPath": str(ROOT / "tests/Fixtures/membresias.json"),
                                                  "NO_PROXY": "localhost,127.0.0.1"})
     try:
         print(wait_ready(process=process), flush=True)

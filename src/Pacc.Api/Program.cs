@@ -3,16 +3,19 @@ using Pacc.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddLocalHealth();
+builder.AddIdentidad();
 if (builder.Environment.IsDevelopment())
     builder.AddContractExample();
 
 var app = builder.Build();
+app.UseContractErrors();
+app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapLocalHealth();
+app.MapSesion();
 if (app.Environment.IsDevelopment())
 {
-    app.UseContractErrors();
-    app.UseAuthentication();
-    app.UseAuthorization();
     app.MapOpenApi();
     app.MapContractExample();
 }
