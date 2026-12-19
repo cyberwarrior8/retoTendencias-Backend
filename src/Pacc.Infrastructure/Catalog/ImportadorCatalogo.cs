@@ -51,7 +51,8 @@ public sealed class ImportadorCatalogo(NpgsqlDataSource db) : IImportadorCatalog
             }
         }
 
-        var json = JsonSerializer.Serialize(Plantilla.Leer(archivo, datos));
+        var entrada = Plantilla.Leer(archivo, datos);
+        var json = JsonSerializer.Serialize(entrada);
         await using (var validar = new NpgsqlCommand(Entrada + """
             SELECT "Fila", "Unspsc", "Auxiliar", "Unidad", u.activo, a.activo, m.activo
             FROM datos
@@ -89,9 +90,18 @@ public sealed class ImportadorCatalogo(NpgsqlDataSource db) : IImportadorCatalog
         {
             insertar.Parameters.AddWithValue("datos", json);
             insertar.Parameters.AddWithValue("tenant", tenant);
-            await using var reader = await insertar.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-                filas.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2)));
+            try
+            {
+                await using var reader = await insertar.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                    filas.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetInt64(2)));
+            }
+            catch (PostgresException ex) when (ex.SqlState == "P6001")
+            {
+                var fila = entrada.FirstOrDefault(f => f.Codigo == ex.Hint);
+                throw new CargaInvalida(new ErrorCatalogo(fila?.Fila ?? 0,
+                    ex.ColumnName ?? "referencia", "REFERENCIA_INVALIDA"));
+            }
         }
         var lote = new LoteConfirmado(Guid.NewGuid(), filas.ToArray());
         await using var registro = new NpgsqlCommand("""

@@ -62,9 +62,10 @@ public static class Plantilla
         var hoja = libro.Worksheet("Insumos");
         var control = libro.Worksheets.FirstOrDefault(h => h.Name == "Control");
         if (control != null && (control.Cell("A1").HasFormula || control.Cell("B1").HasFormula ||
-            control.Cell("A1").GetString() != Campos[0] || control.Cell("B1").GetString() != Version))
+            control.Cell("A1").GetString() != Campos[0]))
             throw Error("PLANTILLA_VERSION_NO_SOPORTADA", 1, Campos[0]);
 
+        var declarada = control?.Cell("B1").GetString();
         bool corta = control != null && hoja.Cell("A1").GetString() == Campos[1];
         int ancho = corta ? 9 : 10;
         if (hoja.LastColumnUsed()?.ColumnNumber() > ancho)
@@ -77,15 +78,17 @@ public static class Plantilla
             {
                 if (corta && i == 0)
                 {
-                    valores[0] = fila == 1 ? Campos[0] : Version;
+                    valores[0] = fila == 1 ? Campos[0] : declarada!;
                     continue;
                 }
                 var cell = row.Cell(i + (corta ? 0 : 1));
                 if (cell.HasFormula)
                     throw Error("FORMULA_NO_PERMITIDA", fila, Campos[i]);
+                if (fila > 1 && i is 1 or 4 or 5 or 6 && cell.DataType != XLDataType.Text)
+                    throw Error("CODIGO_REQUIERE_TEXTO", fila, Campos[i]);
                 valores[i] = cell.Value.ToString(CultureInfo.InvariantCulture);
             }
-            if (control != null && fila > 1 && valores[0] != Version)
+            if (control != null && fila > 1 && valores[0] != declarada)
                 throw Error("PLANTILLA_VERSION_CONFLICTO", fila, Campos[0]);
             yield return (fila, valores);
         }

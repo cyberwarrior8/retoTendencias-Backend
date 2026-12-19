@@ -16,3 +16,27 @@ CREATE POLICY ambito ON pacc.importacion_catalogo TO pacc_app
     USING (tenant_id IN (SELECT tenant_id FROM pacc.institucion));
 GRANT SELECT, INSERT ON pacc.importacion_catalogo TO pacc_app;
 GRANT INSERT ON pacc.insumo TO pacc_app;
+
+-- Revalidar bajo bloqueo sin conceder UPDATE de los maestros a la aplicación.
+CREATE FUNCTION pacc.verificar_referencias_insumo() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE campo text;
+BEGIN
+    PERFORM FROM pacc.unspsc
+      WHERE tenant_id=NEW.tenant_id AND codigo_unspsc=NEW.codigo_unspsc AND activo FOR SHARE;
+    IF NOT FOUND THEN campo := 'codigo_unspsc'; END IF;
+    PERFORM FROM pacc.auxiliares_presupuestarios
+      WHERE tenant_id=NEW.tenant_id AND codigo_auxiliar=NEW.codigo_auxiliar AND activo FOR SHARE;
+    IF NOT FOUND THEN campo := 'codigo_auxiliar'; END IF;
+    PERFORM FROM pacc.unidades_medida
+      WHERE tenant_id=NEW.tenant_id AND codigo_unidad=NEW.codigo_unidad AND activo FOR SHARE;
+    IF NOT FOUND THEN campo := 'codigo_unidad'; END IF;
+    IF campo IS NOT NULL THEN
+        RAISE EXCEPTION 'Referencia de catálogo no disponible'
+            USING ERRCODE='P6001', COLUMN=campo, HINT=NEW.codigo_insumo;
+    END IF;
+    RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION pacc.verificar_referencias_insumo() FROM PUBLIC;
+CREATE TRIGGER referencias_insumo AFTER INSERT ON pacc.insumo
+    FOR EACH ROW EXECUTE FUNCTION pacc.verificar_referencias_insumo();
