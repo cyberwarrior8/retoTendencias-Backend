@@ -1,0 +1,164 @@
+"""BE-08-01. El SMTP de ensayo se inicia y detiene sin tocar el servicio del operador."""
+import json
+import socket
+import subprocess
+import time
+import unittest
+from urllib.error import URLError
+
+from escenario_aprobacion import A, ADMIN, AJENO, B, DIRECTOR, OTRO, PRESUPUESTO, EscenarioAprobacion
+from test_cabeceras import dev, operation
+
+NOTICES = "/api/v1/avisos"
+
+
+def wait_for(probe, timeout=18):
+    deadline = time.monotonic() + timeout
+    while True:
+        value = probe()
+        if value:
+            return value
+        if time.monotonic() >= deadline:
+            raise AssertionError("El simulador o la entrega no alcanzaron el estado esperado")
+        time.sleep(0.2)
+
+
+class Avisos(EscenarioAprobacion):
+    def test_avisos(self):
+        with socket.socket() as smtp, socket.socket() as http:
+            smtp.bind(("127.0.0.1", 0))
+            http.bind(("127.0.0.1", 0))
+            self.port, self.ui = smtp.getsockname()[1], http.getsockname()[1]
+        self.server_config = {"Avisos__Instituciones__0": "101", "Avisos__Instituciones__1": "202",
+                              "Avisos__Puerto": str(self.port)}
+        self.image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "mailpit"],
+                                             cwd=dev.ROOT, text=True).strip()
+        self.container = None
+        try:
+            self.ejecutar("026_avisos", self.check_flow)
+        finally:
+            self.stop_mail()
+
+    def start_mail(self):
+        self.container = subprocess.check_output(["docker", "run", "--rm", "-d",
+            "-p", f"127.0.0.1:{self.port}:1025", "-p", f"127.0.0.1:{self.ui}:8025", self.image],
+            text=True).strip()
+        wait_for(self.messages)
+
+    def stop_mail(self):
+        if self.container:
+            subprocess.run(["docker", "stop", self.container], check=True, stdout=subprocess.DEVNULL)
+            self.container = None
+
+    def messages(self):
+        try:
+            with dev.HTTP.open(f"http://127.0.0.1:{self.ui}/api/v1/messages", timeout=2) as response:
+                return json.load(response)
+        except (URLError, ConnectionError):
+            return None
+
+    def status(self, user, path, state):
+        def read():
+            response = self.request(user, 200, path)
+            return response if response["estadoCorreo"] == state else None
+        return wait_for(read)
+
+    def check_flow(self, db):
+        self.request(ADMIN, 403, NOTICES)
+        self.request(DIRECTOR, 422, NOTICES + "?limite=101")
+        self.request(DIRECTOR, 422, NOTICES + "?antesDe=0")
+        # El primer intento falla con el simulador apagado. El aviso ya está disponible.
+        route = self.enviar()
+        rid = route.rsplit("/", 1)[1]
+        [first] = self.request(DIRECTOR, 200, NOTICES)["avisos"]
+        path = NOTICES + "/" + str(first["id"])
+        self.assertEqual((first["accion"], first["revision"], first["requerimientoId"]),
+                         ("EnviarRevision", 3, rid))
+        self.assertEqual(first["enlace"], route + "/cronologia")
+        self.assertEqual(self.request(DIRECTOR, 200, first["enlace"])[-1]["estado"], "en_revision")
+        self.assertIsNone(first["leido"])
+        self.assertEqual(self.status(DIRECTOR, path, "fallido")["intentos"], 1)
+        self.start_mail()
+        for user in (A, B, AJENO, OTRO, PRESUPUESTO):
+            self.assertEqual(self.request(user, 200, NOTICES)["avisos"], [])
+            self.request(user, 404, path)
+            self.request(user, 404, path + "/lectura", "PUT")
+        self.assertIn(self.status(DIRECTOR, path, "enviado")["intentos"], (2, 3))
+        inbox = self.messages()
+        self.assertEqual(inbox["total"], 1)
+        self.assertEqual(inbox["messages"][0]["To"][0]["Address"], DIRECTOR + "@example.invalid")
+        self.assertNotIn(rid, str(inbox))
+        read = self.request(DIRECTOR, 200, path + "/lectura", "PUT")
+        self.assertTrue(read["leido"])
+        self.assertEqual(self.request(DIRECTOR, 200, path + "/lectura", "PUT"), read)
+        self.assertEqual(self.request(DIRECTOR, 200, path), read)
+        self.asignar(OTRO)
+        self.request(DIRECTOR, 404, path)
+        self.request(OTRO, 404, path)
+        self.request(DIRECTOR, 404, first["enlace"])
+        db.sql(f"SELECT pacc.publicar_aviso(101,{self.draft['ejercicioId']},'{rid}',3)")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "1")
+        self.asignar(DIRECTOR)
+        self.assertEqual(self.request(DIRECTOR, 200, path), read)
+        second = self.enviar()
+        page = self.request(DIRECTOR, 200, NOTICES + "?limite=1")
+        [latest] = page["avisos"]
+        self.assertEqual(page["siguiente"], latest["id"])
+        self.assertEqual(latest["requerimientoId"], second.rsplit("/", 1)[1])
+        last = self.request(DIRECTOR, 200, NOTICES + "?limite=1&antesDe=" + str(page["siguiente"]))
+        self.assertEqual(last["avisos"], [read])
+        self.assertIsNone(last["siguiente"])
+        self.status(DIRECTOR, NOTICES + "/" + str(latest["id"]), "enviado")
+        self.assertEqual(self.messages()["total"], 2)
+
+        # La aprobación permanece confirmada aunque se agoten los reintentos.
+        self.stop_mail()
+        approve = operation({"accion": "AprobarArea", "revisionEsperada": 3})
+        receipt = self.request(DIRECTOR, 200, route + "/acciones", "POST", approve)
+        self.assertEqual(receipt["estado"], "aprobado_area")
+        self.assertEqual(self.request(DIRECTOR, 200, route + "/acciones", "POST", approve), receipt)
+        db.sql(f"SELECT pacc.publicar_aviso(101,{self.draft['ejercicioId']},'{rid}',4)")
+        [notice] = self.request(PRESUPUESTO, 200, NOTICES)["avisos"]
+        target = NOTICES + "/" + str(notice["id"])
+        self.assertEqual(self.status(PRESUPUESTO, target, "agotado")["intentos"], 3)
+        self.assertEqual(self.request(PRESUPUESTO, 200, notice["enlace"])[-1]["estado"], "aprobado_area")
+        self.assertEqual(db.sql(f"""SELECT string_agg(resultado,',' ORDER BY numero) FROM pacc.intento_correo
+            WHERE tenant_id=101 AND aviso_id={notice['id']} AND causa='SMTP_NO_DISPONIBLE'"""),
+            "fallido,fallido,agotado")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='AprobarArea'"), "1")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "3")
+        self.start_mail()
+        observe = operation({"accion": "Observar", "revisionEsperada": 4, "motivo": "Explicar precio de referencia"})
+        self.request(PRESUPUESTO, 200, route + "/acciones", "POST", observe)
+        [back] = self.request(A, 200, NOTICES)["avisos"]
+        self.assertEqual(back["accion"], "Observar")
+        self.status(A, NOTICES + "/" + str(back["id"]), "enviado")
+        inbox = self.messages()
+        self.assertEqual(inbox["total"], 1)
+        self.assertEqual(inbox["messages"][0]["To"][0]["Address"], A + "@example.invalid")
+        self.assertNotIn("Explicar precio", str(inbox))
+
+        # El fallo de auditoría revierte también el aviso y su solicitud de correo.
+        db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT fallo CHECK (accion<>'Rechazar') NOT VALID")
+        self.request(DIRECTOR, 503, second + "/acciones", "POST",
+                     operation({"accion": "Rechazar", "revisionEsperada": 3, "motivo": "Prueba"}))
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "4")
+        db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT fallo")
+
+        # El destinatario que realizó el último envío recibe también el resultado presupuestario.
+        self.request(DIRECTOR, 200, second + "/acciones", "POST",
+                     operation({"accion": "AprobarArea", "revisionEsperada": 3}))
+        approved = operation({"accion": "AprobarPresupuesto", "revisionEsperada": 4})
+        self.request(PRESUPUESTO, 200, second + "/acciones", "POST", approved)
+        self.request(PRESUPUESTO, 200, second + "/acciones", "POST", approved)
+        final, previous = self.request(A, 200, NOTICES)["avisos"]
+        self.assertEqual((final["accion"], final["revision"]), ("AprobarPresupuesto", 5))
+        self.assertEqual(previous["id"], back["id"])
+        self.status(A, NOTICES + "/" + str(final["id"]), "enviado")
+        self.assertEqual(self.messages()["total"], 3)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_aviso"), "6")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "6")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -8,7 +8,7 @@ from test_lineas import EXTRA, ITEM, ITEMS, PAPER, save
 
 class TechosEnvio(EscenarioBorrador):
     def test_techos_simultaneos(self):
-        self.ejecutar("022_envio", self.comprobar)
+        self.ejecutar("022_envio", self.comprobar, ("026_avisos",))
 
     def comprobar(self, db):
         self.request(ADMIN, 201, ITEMS, "POST", operation(ITEM))
