@@ -153,6 +153,8 @@ def main():
                                 "--urls", BASE],
                                env=os.environ | {"PaccLocalPassword": values["PG_APP"],
                                                  "DOTNET_ENVIRONMENT": "Development",
+                                                 "Avisos__Instituciones__0": "101",
+                                                 "Avisos__Instituciones__1": "202",
                                                  "Oidc__Issuer": "http://127.0.0.1:18080/realms/pacc",
                                                  "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
                                                  "Oidc__UsersSecret": values["OIDC_USERS"],

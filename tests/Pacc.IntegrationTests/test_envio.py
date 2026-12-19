@@ -44,7 +44,7 @@ def balances(db):
 
 class Envio(EscenarioBorrador):
     def test_envio(self):
-        self.ejecutar("022_envio", self.check_flow)
+        self.ejecutar("022_envio", self.check_flow, ("026_avisos",))
 
     def check_flow(self, db):
         self.request(ADMIN, 201, ITEMS, "POST", operation(ITEM))

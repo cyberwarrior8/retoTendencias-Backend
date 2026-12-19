@@ -54,6 +54,7 @@ class EscenarioBorrador(unittest.TestCase):
                 config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
                           "ConnectionStrings__Pacc": db.connection_string, "Oidc__MembershipsPath": str(grants),
                           "NO_PROXY": "localhost,127.0.0.1"}
+                config.update(getattr(self, "server_config", {}))
                 with server("Development", config) as self.base:
                     self.tokens = {user: sign_in(browser, issuer, user, passwords[key])["access_token"]
                                    for user, key in accounts.items()}

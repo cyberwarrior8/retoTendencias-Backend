@@ -4,6 +4,7 @@ using Pacc.Api.Endpoints;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddLocalHealth();
 builder.AddPersistencia();
+builder.AddAvisos();
 builder.AddIdentidad();
 if (builder.Environment.IsDevelopment())
     builder.AddContractExample();
@@ -21,6 +22,7 @@ app.MapOrganizacion();
 app.MapPeriodos();
 app.MapCabeceras();
 app.MapTransiciones();
+app.MapAvisos();
 app.MapCatalogo();
 app.MapPresupuesto();
 if (app.Environment.IsDevelopment())
