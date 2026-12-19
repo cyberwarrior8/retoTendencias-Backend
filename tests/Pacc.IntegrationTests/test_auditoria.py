@@ -24,6 +24,18 @@ class Auditoria(EscenarioAprobacion):
             SELECT pacc.asignar_permisos(202,usuario_id,'admin-b',revision,'auditor',ARRAY['auditoria.consultar'])
                 FROM pacc.usuario WHERE tenant_id=202 AND cuenta='planificador-b'""")
         self.assertEqual(db.sql("SELECT has_table_privilege('pacc_app','pacc.evento_auditoria','SELECT')"), "f")
+        db.sql("INSERT INTO pacc.ejercicio(tenant_id,ejercicio_id,anio,moneda) VALUES (101,12003,9000,'DOP')")
+        periods = "/api/v1/periodos"
+        period = self.request(ADMIN, 201, periods, "POST", {
+            "ejercicioId": 12003, "desde": "9000-01-01", "hasta": "9000-12-31"})
+        key = str(period["periodoId"])
+        self.request(ADMIN, 200, periods + "/" + key + "/estado", "PUT",
+                     {"accion": "abrir", "revisionEsperada": 1})
+        opened, created = [e for e in self.request(OTRO, 200, AUDIT)["eventos"]
+                           if e["entidad"] == "periodo" and e["clave"] == key]
+        self.assertEqual((created["accion"], created["posterior"]["valores"]["estado"]), ("crear", "creado"))
+        self.assertEqual((opened["accion"], opened["anterior"]["valores"]["estado"],
+                          opened["posterior"]["valores"]["estado"]), ("abrir", "creado", "abierto"))
         # El error se provoca en la misma transacción que el cambio de estado.
         route = self.enviar()
         path = route + "/acciones"
