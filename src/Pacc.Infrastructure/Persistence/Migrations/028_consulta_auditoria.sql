@@ -11,7 +11,7 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp A
         WHEN k='moneda' THEN v='null' OR jsonb_typeof(v)='string' AND (v #>> '{}') ~ '^[A-Z]{3}$'
         WHEN k='estado' THEN v='null' OR jsonb_typeof(v)='string' AND (v #>> '{}') IN
             ('activo','invitado','bloqueado','desactivado','ACTIVO','INACTIVO','abierto','cerrado',
-             'suspendido','planificado','borrador','en_revision','observado','corregido','aprobado_area',
+             'suspendido','creado','borrador','en_revision','observado','corregido','aprobado_area',
              'aprobado_presupuesto','rechazado','consolidado','aprobado_autoridad','publicado')
         WHEN k='rol' THEN v='null' OR jsonb_typeof(v)='string' AND (v #>> '{}') IN
             ('sin_rol','planificador','director','presupuesto','autoridad','consultor','auditor','administrador')
