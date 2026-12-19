@@ -22,3 +22,4 @@ DROP TABLE pacc.clasificacion_presupuestaria, pacc.correspondencia_ccp,
     pacc.actividad, pacc.subprograma, pacc.programa, pacc.partida,
     pacc.proyecto, pacc.fondo, pacc.fuente, pacc.financiador;
 DROP FUNCTION pacc.validar_clasificador();
+DROP FUNCTION pacc.proteger_clasificador();

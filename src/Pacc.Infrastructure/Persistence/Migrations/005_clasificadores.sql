@@ -94,26 +94,55 @@ JOIN pacc.fondo f USING (tenant_id, ejercicio_id, fondo_id)
 JOIN pacc.fuente u USING (tenant_id, ejercicio_id, fuente_id)
 JOIN pacc.financiador i USING (tenant_id, ejercicio_id, financiador_id);
 
+-- AFTER INSERT: la fila ya pasó RLS. El bloqueo del auxiliar necesita privilegios
+-- de su propietario sin otorgar UPDATE sobre el catálogo al rol de aplicación.
 CREATE FUNCTION pacc.validar_clasificador() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'subprograma' THEN
+        PERFORM FROM pacc.programa WHERE tenant_id = NEW.tenant_id
+            AND ejercicio_id = NEW.ejercicio_id AND programa_id = NEW.programa_id AND activo
+            FOR SHARE;
+    ELSIF TG_TABLE_NAME = 'actividad' THEN
+        PERFORM FROM pacc.subprograma s JOIN pacc.programa g USING (tenant_id, ejercicio_id, programa_id)
+            WHERE s.tenant_id = NEW.tenant_id AND s.ejercicio_id = NEW.ejercicio_id
+            AND s.subprograma_id = NEW.subprograma_id AND s.activo AND g.activo
+            FOR SHARE;
+    ELSE
+        -- El proyecto es opcional. No se puede bloquear el lado anulable del LEFT JOIN.
+        IF NEW.proyecto_id IS NOT NULL THEN
+            PERFORM FROM pacc.proyecto WHERE tenant_id = NEW.tenant_id
+                AND ejercicio_id = NEW.ejercicio_id AND proyecto_id = NEW.proyecto_id AND activo
+                FOR SHARE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'Proyecto ausente o inactivo' USING ERRCODE = '23503';
+            END IF;
+        END IF;
+        PERFORM FROM pacc.clasificacion_presupuestaria c
+            JOIN pacc.partida p USING (tenant_id, ejercicio_id, partida_id)
+            JOIN pacc.auxiliares_presupuestarios x USING (tenant_id, codigo_auxiliar)
+            JOIN pacc.actividad a USING (tenant_id, ejercicio_id, actividad_id)
+            JOIN pacc.subprograma s USING (tenant_id, ejercicio_id, subprograma_id)
+            JOIN pacc.programa g USING (tenant_id, ejercicio_id, programa_id)
+            JOIN pacc.fondo f USING (tenant_id, ejercicio_id, fondo_id)
+            JOIN pacc.fuente u USING (tenant_id, ejercicio_id, fuente_id)
+            JOIN pacc.financiador i USING (tenant_id, ejercicio_id, financiador_id)
+            WHERE c.tenant_id = NEW.tenant_id AND c.ejercicio_id = NEW.ejercicio_id
+            AND c.clasificacion_id = NEW.clasificacion_id AND c.activo
+            AND p.activo AND x.activo AND a.activo AND s.activo AND g.activo
+            AND f.activo AND u.activo AND i.activo
+            FOR SHARE OF p, x, a, s, g, f, u, i;
+    END IF;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Clasificador ausente o inactivo' USING ERRCODE = '23503';
+    END IF;
+    RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION pacc.validar_clasificador() FROM PUBLIC;
+
+CREATE FUNCTION pacc.proteger_clasificador() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP = 'INSERT' THEN
-        IF TG_TABLE_NAME = 'subprograma' THEN
-            PERFORM FROM pacc.programa WHERE tenant_id = NEW.tenant_id
-                AND ejercicio_id = NEW.ejercicio_id AND programa_id = NEW.programa_id AND activo;
-        ELSIF TG_TABLE_NAME = 'actividad' THEN
-            PERFORM FROM pacc.subprograma s JOIN pacc.programa g USING (tenant_id, ejercicio_id, programa_id)
-                WHERE s.tenant_id = NEW.tenant_id AND s.ejercicio_id = NEW.ejercicio_id
-                AND s.subprograma_id = NEW.subprograma_id AND s.activo AND g.activo;
-        ELSE
-            PERFORM FROM pacc.detalle_clasificacion WHERE tenant_id = NEW.tenant_id
-                AND ejercicio_id = NEW.ejercicio_id AND clasificacion_id = NEW.clasificacion_id AND vigente;
-        END IF;
-        IF NOT FOUND THEN
-            RAISE EXCEPTION 'Clasificador ausente o inactivo' USING ERRCODE = '23503';
-        END IF;
-        RETURN NEW;
-    END IF;
     IF TG_OP = 'UPDATE' AND OLD.activo AND NOT NEW.activo
        AND to_jsonb(OLD) - 'activo' = to_jsonb(NEW) - 'activo' THEN
         RETURN NEW;
@@ -131,9 +160,9 @@ BEGIN
             USING (tenant_id IN (SELECT tenant_id FROM pacc.institucion))', tabla);
         EXECUTE format('GRANT SELECT, UPDATE (activo) ON pacc.%I TO pacc_app', tabla);
         EXECUTE format('CREATE TRIGGER historial BEFORE UPDATE OR DELETE ON pacc.%I
-            FOR EACH ROW EXECUTE FUNCTION pacc.validar_clasificador()', tabla);
+            FOR EACH ROW EXECUTE FUNCTION pacc.proteger_clasificador()', tabla);
         EXECUTE format('CREATE TRIGGER conservar BEFORE TRUNCATE ON pacc.%I
-            FOR EACH STATEMENT EXECUTE FUNCTION pacc.validar_clasificador()', tabla);
+            FOR EACH STATEMENT EXECUTE FUNCTION pacc.proteger_clasificador()', tabla);
         IF tabla IN ('subprograma','actividad','clasificacion_presupuestaria') THEN
             EXECUTE format('CREATE TRIGGER vigencia AFTER INSERT ON pacc.%I
                 FOR EACH ROW EXECUTE FUNCTION pacc.validar_clasificador()', tabla);
