@@ -27,8 +27,24 @@ BEGIN
         OR EXISTS (SELECT FROM pacc.configuracion WHERE tenant_id = 202) THEN
         RAISE EXCEPTION 'Lectura fuera de ámbito';
     END IF;
-    UPDATE pacc.organizacion SET activa = false WHERE tenant_id = 202;
-    IF FOUND THEN RAISE EXCEPTION 'Se modificó B desde A'; END IF;
+    IF to_regclass('pacc.revision_organizacion') IS NULL THEN
+        UPDATE pacc.organizacion SET activa = false WHERE tenant_id = 202;
+        IF FOUND THEN RAISE EXCEPTION 'Se modificó B desde A'; END IF;
+    ELSE
+        IF has_any_column_privilege('pacc.organizacion','INSERT, UPDATE') THEN
+            RAISE EXCEPTION 'La cuenta funcional conserva acceso directo a la organización';
+        END IF;
+        BEGIN
+            UPDATE pacc.organizacion SET activa = false WHERE tenant_id = 101;
+            RAISE EXCEPTION 'Se permitió un cierre directo tras 012';
+        EXCEPTION WHEN insufficient_privilege THEN NULL;
+        END;
+        BEGIN
+            PERFORM pacc.gestionar_nodo(202,'ensayo',23,1,NULL,NULL,NULL,NULL,NULL,true);
+            RAISE EXCEPTION 'Se modificó B desde A';
+        EXCEPTION WHEN insufficient_privilege THEN NULL;
+        END;
+    END IF;
     BEGIN
         PERFORM pacc.fijar_contexto(202);
         RAISE EXCEPTION 'Cambio de ámbito en la misma transacción';
@@ -41,8 +57,12 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
     BEGIN
-        INSERT INTO pacc.organizacion (tenant_id, tipo, codigo, nombre, padre_id)
-        VALUES (101, 'unidad', 'X', 'Padre ajeno', 22);
+        IF to_regclass('pacc.revision_organizacion') IS NULL THEN
+            INSERT INTO pacc.organizacion (tenant_id, tipo, codigo, nombre, padre_id)
+            VALUES (101, 'unidad', 'X', 'Padre ajeno', 22);
+        ELSE
+            PERFORM pacc.gestionar_nodo(101,'ensayo',NULL,NULL,'unidad','X','Padre ajeno',22,NULL,false);
+        END IF;
         RAISE EXCEPTION 'Se vinculó A con B';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;
@@ -75,8 +95,16 @@ BEGIN
         OR EXISTS (SELECT FROM pacc.organizacion WHERE tenant_id = 101)
         THEN RAISE EXCEPTION 'B cambió o pudo leer A'; END IF;
 END $$;
-INSERT INTO pacc.organizacion (tenant_id, tipo, codigo, nombre, padre_id)
-VALUES (202, 'unidad', 'U2', 'Propia', 22);
+DO $$
+BEGIN
+    IF to_regclass('pacc.revision_organizacion') IS NULL THEN
+        INSERT INTO pacc.organizacion (tenant_id, tipo, codigo, nombre, padre_id)
+        VALUES (202, 'unidad', 'U2', 'Propia', 22);
+    ELSE
+        PERFORM set_config('pacc.ip','127.0.0.1',true),set_config('pacc.correlacion','ensayo',true);
+        PERFORM pacc.gestionar_nodo(202,'ensayo',NULL,NULL,'unidad','U2','Propia',22,NULL,false);
+    END IF;
+END $$;
 ROLLBACK;
 
 DO $$
