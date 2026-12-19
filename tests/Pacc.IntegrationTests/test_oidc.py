@@ -1,0 +1,138 @@
+"""SEC-01-01. Keycloak temporal, usuarios de ensayo y API en puertos efímeros."""
+import base64
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.extend([str(ROOT / "infra"), str(ROOT / "tests/Pacc.ContractTests")])
+sys.path.append(str(ROOT / ".local/python"))
+from playwright.sync_api import sync_playwright
+import dev
+from test_contract import get, server
+
+SESSION = "/api/v1/sesion"
+ORIGIN = "http://localhost:5173"
+CALLBACK = ORIGIN + "/callback"
+CLIENT = "pacc-spa"
+
+
+@contextmanager
+def keycloak(folder, passwords):
+    # Usar la misma imagen fijada en Compose y un realm sin datos persistentes.
+    image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
+                                    cwd=ROOT, text=True).strip()
+    realm = dev.build_realm(passwords)
+    realm["accessTokenLifespan"] = 12
+    config = folder / "pacc-realm.json"
+    config.write_text(json.dumps(realm))
+    container = subprocess.check_output([
+        "docker", "run", "--rm", "-d", "-p", "127.0.0.1::8080",
+        "-v", f"{config}:/opt/keycloak/data/import/pacc-realm.json:ro",
+        image, "start-dev", "--import-realm"
+    ], text=True).strip()
+    try:
+        address = subprocess.check_output(["docker", "port", container, "8080/tcp"], text=True).strip()
+        issuer = "http://" + address + "/realms/pacc"
+        for _ in range(90):
+            try:
+                with dev.HTTP.open(issuer + "/.well-known/openid-configuration", timeout=2) as response:
+                    if json.load(response)["issuer"] == issuer:
+                        break
+            except (URLError, OSError):
+                time.sleep(1)
+        else:
+            raise RuntimeError("Keycloak no respondió en el entorno de ensayo")
+        yield issuer
+    finally:
+        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
+
+
+def sign_in(browser, issuer, username, password):
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    endpoint = issuer + "/protocol/openid-connect/"
+    common = {"client_id": CLIENT, "redirect_uri": CALLBACK}
+    params = common | {"response_type": "code", "scope": "openid", "state": state,
+                       "code_challenge": challenge, "code_challenge_method": "S256"}
+    page = browser.new_page()
+    try:
+        page.route(CALLBACK + "**", lambda route: route.fulfill(status=200, body="OK"))
+        page.goto(endpoint + "auth?" + urlencode(params))
+        if not page.url.startswith(issuer + "/"):
+            raise RuntimeError("Emisor inesperado")
+        page.locator("#username").fill(username)
+        page.locator("#password").fill(password)
+        page.locator("#kc-login").click()
+        page.wait_for_url(CALLBACK + "**", timeout=10000)
+        redirect = page.url
+    except Exception:
+        raise RuntimeError("Keycloak no completó el inicio de sesión de ensayo") from None
+    finally:
+        page.close()
+    result = parse_qs(urlsplit(redirect).query)
+    if result.get("state") != [state] or "code" not in result:
+        raise RuntimeError("El proveedor no confirmó el acceso")
+    exchange = common | {"grant_type": "authorization_code", "code": result["code"][0],
+                         "code_verifier": verifier}
+    with dev.HTTP.open(endpoint + "token", urlencode(exchange).encode(), timeout=10) as response:
+        return json.load(response)
+
+
+class Oidc(unittest.TestCase):
+    def test_session(self):
+        passwords = {k: secrets.token_hex(24) for k in ("USER_A", "USER_B", "ADMIN_A")}
+        dev.LOCAL.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dev.LOCAL) as temp:
+            folder = Path(temp)
+            with keycloak(folder, passwords) as issuer, sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
+                members = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf-8"))
+                members["emisor"] = issuer
+                grants = folder / "membresias.json"
+                grants.write_text(json.dumps(members))
+                config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": CLIENT,
+                          "Oidc__Origin": ORIGIN, "Oidc__MembershipsPath": str(grants),
+                          "NO_PROXY": "localhost,127.0.0.1"}
+                with server("Development", config) as base, server(
+                        "Development", config | {"Oidc__Audience": "otro"}) as wrong:
+                    for origin, expected in [(ORIGIN, ORIGIN), ("http://otro.invalid", None)]:
+                        preflight = Request(base + SESSION, method="OPTIONS", headers={
+                            "Origin": origin, "Access-Control-Request-Method": "GET",
+                            "Access-Control-Request-Headers": "Authorization"})
+                        with dev.HTTP.open(preflight, timeout=5) as reply:
+                            self.assertEqual(reply.headers.get("Access-Control-Allow-Origin"), expected)
+                    for user, key, index in (("planificador-b", "USER_B", 1), ("admin-a", "ADMIN_A", 2),
+                                             ("planificador-a", "USER_A", 0)):
+                        result = sign_in(browser, issuer, user, passwords[key])
+                        token = result["access_token"]
+                        status, _, data = get(base, SESSION + "?tenantId=999&rol=administrador", token)
+                        self.assertEqual(status, 200)
+                        self.assertEqual(data, members["miembros"][index])
+                    self.assertEqual(get(wrong, SESSION, token)[0], 401)
+                    self.assertEqual(get(base, SESSION, result["id_token"])[0], 401)
+                    members["miembros"][0]["permisos"].remove("sesion.consultar")
+                    grants.write_text(json.dumps(members))
+                    status, _, data = get(base, SESSION, token)
+                    self.assertEqual(status, 403)
+                    self.assertEqual(data["code"], "PERMISO_INSUFICIENTE")
+                    self.assertFalse(token in json.dumps(data))
+                    time.sleep(result["expires_in"] + 1)
+                    status, _, data = get(base, SESSION, token)
+                    self.assertEqual(status, 401)
+                    self.assertEqual(data["code"], "SESION_REQUERIDA")
+
+
+if __name__ == "__main__":
+    unittest.main()

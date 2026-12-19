@@ -54,6 +54,52 @@
         }
       }
     },
+    "/api/v1/sesion": {
+      "get": {
+        "tags": [
+          "Pacc.Api"
+        ],
+        "summary": "Consultar la membresía y los permisos efectivos de la sesión",
+        "operationId": "ConsultarSesion",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SesionAutorizada"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/ejemplos/requerimientos/{id}": {
       "get": {
         "tags": [
@@ -330,12 +376,63 @@
             "type": "string"
           }
         }
+      },
+      "SesionAutorizada": {
+        "required": [
+          "sujeto",
+          "tenantId",
+          "institucion",
+          "rol",
+          "departamentoId",
+          "permisos"
+        ],
+        "type": "object",
+        "properties": {
+          "sujeto": {
+            "type": "string"
+          },
+          "tenantId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "institucion": {
+            "type": "string"
+          },
+          "rol": {
+            "type": "string"
+          },
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "permisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     },
     "securitySchemes": {
       "ContratoLocal": {
         "type": "http",
         "description": "Solo ensayo. El servidor asocia sujeto, permiso de consulta e institución.",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "PaccOidc": {
+        "type": "http",
+        "description": "Access token OIDC de la SPA. La membresía se comprueba en el servidor.",
         "scheme": "bearer",
         "bearerFormat": "JWT"
       }
