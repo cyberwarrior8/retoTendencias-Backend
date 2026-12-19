@@ -3,6 +3,7 @@
 BEGIN;
 \ir ../Fixtures/clasificadores.sql
 \ir ../Fixtures/techos.sql
+\ir ../Fixtures/reservas_requerimientos.sql
 SET LOCAL ROLE pacc_app;
 DO $$
 BEGIN
@@ -41,7 +42,7 @@ BEGIN
         END;
     END LOOP;
     BEGIN
-        PERFORM pacc.reservar_presupuesto(101,1002,'DOP',11,NULL,NULL,'REQ-1',2,60,'op-1','a');
+        PERFORM pacc.reservar_presupuesto(101,1002,'DOP',11,NULL,NULL,'REQ-3',2,60,'op-1','a');
         RAISE EXCEPTION 'Se omitió un techo obligatorio';
     EXCEPTION WHEN SQLSTATE 'P9002' THEN NULL;
     END;

@@ -4,6 +4,7 @@
 BEGIN;
 \ir ../Fixtures/clasificadores.sql
 \ir ../Fixtures/techos.sql
+\ir ../Fixtures/reservas_requerimientos.sql
 UPDATE pacc.techo SET monto=100, revision=revision+1
 WHERE tenant_id=101 AND ejercicio_id=1001 AND nivel='PROYECTO';
 -- En 1002 todavía no hay techo general de proyecto, solo el de la fuente.
