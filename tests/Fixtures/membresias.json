@@ -57,7 +57,9 @@
         "techos.administrar",
         "auditoria.consultar",
         "periodos.consultar",
-        "periodos.administrar"
+        "periodos.administrar",
+        "planes.consultar",
+        "planes.consolidar"
       ]
     },
     {

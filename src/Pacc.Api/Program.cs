@@ -20,6 +20,7 @@ app.MapInstituciones();
 app.MapUsuarios();
 app.MapOrganizacion();
 app.MapPeriodos();
+app.MapConsolidaciones();
 app.MapCabeceras();
 app.MapTransiciones();
 app.MapAvisos();
