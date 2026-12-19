@@ -59,7 +59,8 @@
         "periodos.consultar",
         "periodos.administrar",
         "planes.consultar",
-        "planes.consolidar"
+        "planes.consolidar",
+        "planes.recuperar"
       ]
     },
     {

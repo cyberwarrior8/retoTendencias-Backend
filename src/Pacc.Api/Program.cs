@@ -21,6 +21,7 @@ app.MapUsuarios();
 app.MapOrganizacion();
 app.MapPeriodos();
 app.MapConsolidaciones();
+app.MapVersiones();
 app.MapCabeceras();
 app.MapTransiciones();
 app.MapAvisos();
