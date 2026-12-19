@@ -50,7 +50,10 @@ BEGIN
         UPDATE pacc.configuracion SET vigente = false WHERE tenant_id = 101;
         INSERT INTO pacc.configuracion (tenant_id, revision, ejercicio_id) VALUES (101, 2, 2001);
         RAISE EXCEPTION 'Se permitió usar un ejercicio ajeno';
-    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    EXCEPTION
+        WHEN foreign_key_violation THEN NULL;
+        WHEN insufficient_privilege THEN
+            IF to_regclass('pacc.evento_auditoria') IS NULL THEN RAISE; END IF;
     END;
     IF NOT EXISTS (SELECT FROM pacc.contexto WHERE tenant_id = 101 AND revision = 1)
         THEN RAISE EXCEPTION 'Se perdió la revisión de A'; END IF;
@@ -100,12 +103,26 @@ BEGIN
 END $$;
 COMMIT;
 
--- La cuenta funcional puede sustituir la configuración, pero no reabrir la anterior.
+-- Desde 010 las revisiones solo se sustituyen por la función con auditoría.
 BEGIN;
 SELECT pacc.fijar_contexto(101);
+SELECT to_regclass('pacc.evento_auditoria') IS NOT NULL AS con_auditoria \gset
+\if :con_auditoria
+DO $$
+BEGIN
+    IF has_any_column_privilege('pacc.configuracion','INSERT, UPDATE') THEN
+        RAISE EXCEPTION 'La cuenta funcional conserva acceso directo a la configuración';
+    END IF;
+    PERFORM set_config('pacc.ip','127.0.0.1',true), set_config('pacc.correlacion','db-01-03',true);
+    PERFORM pacc.gestionar_institucion('edicion',101,'ensayo',1,
+        '{"codigo":"A","dominio":"a.example.invalid","nombre":"Institución A","anio":2026,
+          "moneda":"DOP","parametros":{"modo":"nuevo"}}',NULL);
+END $$;
+\else
 UPDATE pacc.configuracion SET vigente = false WHERE tenant_id = 101 AND revision = 1;
 INSERT INTO pacc.configuracion (tenant_id, revision, ejercicio_id, parametros)
 VALUES (101, 2, 1001, '{"modo":"nuevo"}');
+\endif
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pacc.contexto WHERE tenant_id = 101 AND revision = 2)
@@ -117,7 +134,10 @@ BEGIN
         UPDATE pacc.configuracion SET vigente = false WHERE tenant_id = 101 AND revision = 2;
         UPDATE pacc.configuracion SET vigente = true WHERE tenant_id = 101 AND revision = 1;
         RAISE EXCEPTION 'Se reabrió una revisión histórica';
-    EXCEPTION WHEN check_violation THEN NULL;
+    EXCEPTION
+        WHEN check_violation THEN NULL;
+        WHEN insufficient_privilege THEN
+            IF to_regclass('pacc.evento_auditoria') IS NULL THEN RAISE; END IF;
     END;
 END $$;
 ROLLBACK;
