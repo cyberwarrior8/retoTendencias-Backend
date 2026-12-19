@@ -83,7 +83,7 @@ class EscenarioCompras(EscenarioPublicacion):
         # El primer POST espera por la fila. El segundo puede esperar por la referencia o por la misma fila.
         if ejecucion_de is not None:
             row = f"solicitud_compra WHERE tenant_id=101 AND solicitud_id={ejecucion_de}"
-            path, function = f"/api/v1/compras/solicitudes/{ejecucion_de}/ejecucion", "registrar_ejecucion"
+            path, function = f"/api/v1/compras/solicitudes/{ejecucion_de}/ejecucion", "documentar_ejecucion"
         elif solicitud_de is None:
             row = f"periodo WHERE tenant_id=101 AND periodo_id={self.draft['periodoId']}"
             path, function = PROCESOS, "iniciar_compra"

@@ -11605,6 +11605,221 @@
         ]
       }
     },
+    "/api/v1/reportes/compras": {
+      "get": {
+        "tags": [
+          "Reportes"
+        ],
+        "summary": "Consultar documentos y totales por etapa del período",
+        "description": "Una fila por documento en orden de fecha e ID. El proyecto debe estar entre los orígenes. Proveedor exacto y partida de la orden. Trimestre de fecha fiscal. Límite 1 a 100, 25 por defecto. Conserve filtros y corte ISO con zona para las páginas posteriores a la primera.",
+        "operationId": "ReporteCompras",
+        "parameters": [
+          {
+            "name": "periodoId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "departamentoId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "trimestre",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "moneda",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "corte",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "proyectoId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "proveedor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "partidaId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReporteCompras"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/expedientes/{id}/documentos/{documentoId}/cargas": {
       "post": {
         "tags": [
@@ -14689,6 +14904,34 @@
           }
         }
       },
+      "DimensionesCompra": {
+        "required": [
+          "proyectos",
+          "proveedores",
+          "partidas"
+        ],
+        "type": "object",
+        "properties": {
+          "proyectos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProyectoReporte"
+            }
+          },
+          "proveedores": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "partidas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartidaReporte"
+            }
+          }
+        }
+      },
       "Documento": {
         "required": [
           "expedienteId",
@@ -14967,6 +15210,15 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RegistroEjecucion"
+            }
+          },
+          "partidas": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartidaOrden"
             }
           }
         }
@@ -15377,6 +15629,146 @@
                 "$ref": "#/components/schemas/SolicitudCompra"
               }
             ]
+          }
+        }
+      },
+      "FilaCompra": {
+        "required": [
+          "registroId",
+          "solicitudId",
+          "expedienteId",
+          "versionId",
+          "grupoId",
+          "departamentoId",
+          "departamento",
+          "trimestre",
+          "fecha",
+          "tipo",
+          "numero",
+          "origenId",
+          "proveedor",
+          "partidaId",
+          "partida",
+          "codigoAuxiliar",
+          "rubro",
+          "proyectos",
+          "importe"
+        ],
+        "type": "object",
+        "properties": {
+          "registroId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "solicitudId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "expedienteId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "versionId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "grupoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "departamento": {
+            "type": "string"
+          },
+          "trimestre": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "fecha": {
+            "type": "string",
+            "format": "date"
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "numero": {
+            "type": "string"
+          },
+          "origenId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "proveedor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partidaId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "partida": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "codigoAuxiliar": {
+            "type": "string"
+          },
+          "rubro": {
+            "type": "string"
+          },
+          "proyectos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProyectoReporte"
+            }
+          },
+          "importe": {
+            "type": "string"
           }
         }
       },
@@ -16742,6 +17134,54 @@
           }
         }
       },
+      "PartidaOrden": {
+        "required": [
+          "partidaId",
+          "codigo",
+          "nombre"
+        ],
+        "type": "object",
+        "properties": {
+          "partidaId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
+      "PartidaReporte": {
+        "required": [
+          "partidaId",
+          "codigo",
+          "nombre"
+        ],
+        "type": "object",
+        "properties": {
+          "partidaId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
       "Periodo": {
         "required": [
           "periodoId",
@@ -17224,6 +17664,30 @@
           }
         }
       },
+      "ProyectoReporte": {
+        "required": [
+          "proyectoId",
+          "codigo",
+          "nombre"
+        ],
+        "type": "object",
+        "properties": {
+          "proyectoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "codigo": {
+            "type": "string"
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
       "PublicacionPlan": {
         "required": [
           "tenantId",
@@ -17614,6 +18078,21 @@
           "referenciaOperacion": {
             "type": "string",
             "format": "uuid"
+          },
+          "proveedor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partidaId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -17706,6 +18185,21 @@
           "creado": {
             "type": "string",
             "format": "date-time"
+          },
+          "proveedor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partidaId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -17753,6 +18247,121 @@
           "instante": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ReporteCompras": {
+        "required": [
+          "periodo",
+          "versionId",
+          "corte",
+          "departamentoId",
+          "trimestre",
+          "proyectoId",
+          "proveedor",
+          "partidaId",
+          "pagina",
+          "limite",
+          "totalFilas",
+          "totales",
+          "filas",
+          "opciones"
+        ],
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "$ref": "#/components/schemas/PeriodoReporte"
+          },
+          "versionId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "corte": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "trimestre": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "proyectoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "proveedor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partidaId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "pagina": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "limite": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totalFilas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "totales": {
+            "$ref": "#/components/schemas/TotalesCompra"
+          },
+          "filas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilaCompra"
+            }
+          },
+          "opciones": {
+            "$ref": "#/components/schemas/DimensionesCompra"
           }
         }
       },
@@ -18296,6 +18905,33 @@
             ]
           },
           "condicion": {
+            "type": "string"
+          }
+        }
+      },
+      "TotalesCompra": {
+        "required": [
+          "orden",
+          "contrato",
+          "recepcion",
+          "factura",
+          "pago"
+        ],
+        "type": "object",
+        "properties": {
+          "orden": {
+            "type": "string"
+          },
+          "contrato": {
+            "type": "string"
+          },
+          "recepcion": {
+            "type": "string"
+          },
+          "factura": {
+            "type": "string"
+          },
+          "pago": {
             "type": "string"
           }
         }

@@ -7,4 +7,5 @@ public interface IReportes
 {
     Task<OpcionesReporte> OpcionesAsync(SesionAutorizada sesion, CancellationToken ct);
     Task<FuentePanel> ConsultarAsync(SesionAutorizada sesion, FiltroPanel filtro, CancellationToken ct);
+    Task<FuenteOperacional> OperacionalAsync(SesionAutorizada sesion, FiltroPanel filtro, CancellationToken ct);
 }

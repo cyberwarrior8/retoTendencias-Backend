@@ -31,7 +31,23 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
                 cabecera = new(solicitudId, row.GetInt64(0), row.GetInt64(1), row.GetInt64(2), row.GetInt64(3),
                     row.GetInt64(4), row.GetInt16(5), row.GetString(6), row.GetString(7), row.GetString(8), row.GetString(9), []);
             }
-            return cabecera with { Registros = await Leer(cn, tx, actor.TenantId, solicitudId, null, token) };
+            List<PartidaOrden> partidas = [];
+            await using var opciones = new NpgsqlCommand("""
+                SELECT partida_id,codigo,nombre FROM pacc.partida
+                WHERE tenant_id=$1 AND ejercicio_id=$2 AND activo ORDER BY codigo,partida_id
+                """, cn, tx);
+            opciones.Parameters.AddWithValue(actor.TenantId);
+            opciones.Parameters.AddWithValue(cabecera.EjercicioId);
+            await using (var rows = await opciones.ExecuteReaderAsync(token))
+            {
+                while (await rows.ReadAsync(token))
+                    partidas.Add(new(rows.GetInt64(0), rows.GetString(1), rows.GetString(2)));
+            }
+            return cabecera with
+            {
+                Registros = await Leer(cn, tx, actor.TenantId, solicitudId, null, token),
+                Partidas = partidas.ToArray()
+            };
         }, ct);
 
     public Task<RegistroEjecucion> RegistrarAsync(SesionAutorizada actor, long solicitudId, RegistrarEjecucion datos,
@@ -39,7 +55,7 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand(
-                "SELECT pacc.registrar_ejecucion($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12)", cn, tx);
+                "SELECT pacc.documentar_ejecucion($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12,$13,$14)", cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(actor.Sujeto);
             cmd.Parameters.AddWithValue(solicitudId);
@@ -53,6 +69,8 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
             // Conservar los extremos del calendario sin convertirlos en infinitos de PostgreSQL.
             cmd.Parameters.AddWithValue(datos.Fecha.ToString("O", CultureInfo.InvariantCulture));
             cmd.Parameters.AddWithValue(datos.ReferenciaOperacion);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)datos.Proveedor ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)datos.PartidaId ?? DBNull.Value);
             long id;
             try
             {
@@ -82,7 +100,8 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
     {
         await using var cmd = new NpgsqlCommand("""
             SELECT registro_id,solicitud_id,expediente_id,tipo,numero,origen_id,moneda,importe::text,
-                cantidad::text,fecha,usuario_id,operacion,creado FROM pacc.registro_ejecucion
+                cantidad::text,fecha,usuario_id,operacion,creado,proveedor,partida_id
+            FROM pacc.registro_ejecucion LEFT JOIN pacc.detalle_orden USING (tenant_id,registro_id)
             WHERE tenant_id=$1 AND solicitud_id=$2 AND ($3 IS NULL OR registro_id=$3) ORDER BY registro_id
             """, cn, tx);
         cmd.Parameters.AddWithValue(tenant);
@@ -94,7 +113,8 @@ public sealed class Ejecucion(BaseInstitucional db) : IEjecucion
             result.Add(new(row.GetInt64(0), row.GetInt64(1), row.GetInt64(2), row.GetString(3), row.GetString(4),
                 row.IsDBNull(5) ? null : row.GetInt64(5), row.GetString(6), row.GetString(7),
                 row.IsDBNull(8) ? null : row.GetString(8), row.GetFieldValue<DateOnly>(9), row.GetInt64(10),
-                row.GetGuid(11), row.GetFieldValue<DateTimeOffset>(12)));
+                row.GetGuid(11), row.GetFieldValue<DateTimeOffset>(12), row.IsDBNull(13) ? null : row.GetString(13),
+                row.IsDBNull(14) ? null : row.GetInt64(14)));
         return result.ToArray();
     }
 }
