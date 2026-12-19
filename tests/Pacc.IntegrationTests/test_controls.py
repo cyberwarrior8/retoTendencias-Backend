@@ -16,6 +16,7 @@ import urllib.request
 from urllib.error import URLError
 
 from test_oidc import ROOT, SESSION, dev, get, keycloak, server, sign_in, sync_playwright
+from local_db import database
 import pyotp
 from cryptography import x509
 from cryptography.exceptions import InvalidTag
@@ -112,13 +113,14 @@ class Controls(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp:
             folder = Path(tmp)
-            with keycloak(folder, passwords, configure) as issuer, sync_playwright() as playwright:
+            with keycloak(folder, passwords, configure) as issuer, database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf8"))
                 directory["emisor"] = issuer
                 grants = folder / "membresias.json"
                 grants.write_text(json.dumps(directory))
                 config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+                          "ConnectionStrings__Pacc": db.connection_string,
                           "Oidc__MembershipsPath": str(grants), "NO_PROXY": "localhost,127.0.0.1"}
                 with server("Development", config) as base:
                     self.assertIsNone(sign_in(browser, issuer, "admin-a", passwords["ADMIN_A"], lambda: None))

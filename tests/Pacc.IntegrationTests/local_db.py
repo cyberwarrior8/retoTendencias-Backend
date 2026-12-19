@@ -1,0 +1,53 @@
+"""PostgreSQL temporal de ensayo con roles reales, migraciones y dos instituciones."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "infra"))
+import dev
+import migrate
+
+
+class TestDatabase:
+    def __init__(self, container, password):
+        self.command = ["docker", "exec", "-i", container]
+        address = subprocess.check_output(["docker", "port", container, "5432/tcp"], text=True)
+        port = int(address.strip().split(":")[-1])
+        self.connection_string = (f"Host=127.0.0.1;Port={port};Database=pacc;"
+                                  f"Username=pacc_app;Password={password};Timeout=3")
+
+    def sql(self, statement, user="pacc_migration"):
+        return subprocess.check_output(self.command + [
+            "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", "pacc",
+        ], input=statement.encode("utf-8")).decode("utf-8").strip()
+
+
+@contextmanager
+def database():
+    image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "postgres"],
+                                    cwd=ROOT, text=True).strip()
+    values = {key: secrets.token_hex(24) for key in ("POSTGRES_PASSWORD", "APP_PASSWORD", "MIGRATION_PASSWORD")}
+    container = subprocess.check_output([
+        "docker", "run", "--rm", "-d", "-p", "127.0.0.1::5432",
+        "-e", "POSTGRES_DB=pacc", "-e", "POSTGRES_PASSWORD", "-e", "APP_PASSWORD",
+        "-e", "MIGRATION_PASSWORD", "-v", f"{ROOT / 'infra/init.sql'}:/docker-entrypoint-initdb.d/init.sql:ro",
+        image,
+    ], env=os.environ | values, text=True).strip()
+    try:
+        db = TestDatabase(container, values["APP_PASSWORD"])
+        for _ in range(60):
+            if not subprocess.run(db.command + ["pg_isready", "-q", "-h", "127.0.0.1",
+                                               "-U", "postgres", "-d", "pacc"]).returncode:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("PostgreSQL no inició")
+        migrate.prepare_db(db.command)
+        yield db
+    finally:
+        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)

@@ -20,6 +20,7 @@ sys.path.extend([str(ROOT / "infra"), str(ROOT / "tests/Pacc.ContractTests")])
 sys.path.append(str(ROOT / ".local/python"))
 from playwright.sync_api import sync_playwright
 import dev
+from local_db import database
 from test_contract import get, server
 
 SESSION = "/api/v1/sesion"
@@ -34,9 +35,9 @@ def keycloak(folder, passwords, configure=None):
     image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
                                     cwd=ROOT, text=True).strip()
     realm = dev.build_realm(passwords)
+    realm["accessTokenLifespan"] = 12
     if configure is not None:
         configure(realm)
-    realm["accessTokenLifespan"] = 12
     config = folder / "pacc-realm.json"
     config.write_text(json.dumps(realm))
     container = subprocess.check_output([
@@ -107,13 +108,14 @@ class Oidc(unittest.TestCase):
         dev.LOCAL.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as temp:
             folder = Path(temp)
-            with keycloak(folder, passwords) as issuer, sync_playwright() as playwright:
+            with keycloak(folder, passwords) as issuer, database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 members = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf-8"))
                 members["emisor"] = issuer
                 grants = folder / "membresias.json"
                 grants.write_text(json.dumps(members))
                 config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": CLIENT,
+                          "ConnectionStrings__Pacc": db.connection_string,
                           "Oidc__Origin": ORIGIN, "Oidc__MembershipsPath": str(grants),
                           "NO_PROXY": "localhost,127.0.0.1"}
                 with server("Development", config) as base, server(

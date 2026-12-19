@@ -1,5 +1,7 @@
 # PACC · retoTendencias-Backend
 
+La [guía de administración institucional](docs/BE-01-02.md) explica el alta, el ejercicio, la baja y la recuperación. El arranque local aplica las migraciones y prepara las instituciones sintéticas en la base de Compose. Una copia gestionada manualmente debe mantener su propio ciclo de migraciones.
+
 La [guía de identidad de SEC-01-01](docs/SEC-01-01.md) explica la sesión OIDC, las cuentas sintéticas, el permiso revocable y la prueba de integración. Si actualiza una copia existente, detenga el entorno con `python infra/dev.py down` antes de ejecutar `up` para que Keycloak importe los nuevos usuarios y la audiencia de la API.
 
 ## Arranque local de INF-01-01

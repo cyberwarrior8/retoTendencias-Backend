@@ -1,0 +1,31 @@
+using Npgsql;
+using Pacc.Application.Identity.Commands;
+using Pacc.Application.Identity.Ports;
+using Pacc.Infrastructure.Persistence;
+using Pacc.Infrastructure.Persistence.Repositories;
+
+namespace Pacc.Api.Bootstrap;
+
+internal static class Persistencia
+{
+    internal static void AddPersistencia(this WebApplicationBuilder builder)
+    {
+        var config = builder.Configuration;
+        var connection = new NpgsqlConnectionStringBuilder(config.GetConnectionString("Pacc") ?? "")
+        {
+            Username = "pacc_app",
+            NoResetOnClose = false
+        };
+        if (string.IsNullOrWhiteSpace(connection.Host))
+        {
+            connection.Host = "127.0.0.1";
+            connection.Port = 15432;
+            connection.Database = "pacc";
+            connection.Password = config["PaccLocalPassword"];
+        }
+        builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection.ConnectionString));
+        builder.Services.AddSingleton<BaseInstitucional>();
+        builder.Services.AddScoped<IInstituciones, Instituciones>();
+        builder.Services.AddScoped<AdministrarInstituciones>();
+    }
+}
