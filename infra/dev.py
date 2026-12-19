@@ -29,7 +29,7 @@ def prepare():
             for key in keys:
                 file.write(f"{key}={secrets.token_hex(24)}\n")
     values = dict(line.split("=", 1) for line in ENV.read_text().splitlines())
-    for key in ("ADMIN_A", "PLATFORM"):
+    for key in ("ADMIN_A", "PLATFORM", "OIDC_USERS"):
         if key not in values:
             # Conservar las claves del volumen anterior al añadir nuevas cuentas.
             values[key] = secrets.token_hex(24)
@@ -50,7 +50,7 @@ def build_realm(values):
     ]
     if "PLATFORM" in values:
         accounts.append(("401", "plataforma", "Plataforma", "plataforma", "PLATFORM"))
-    return {
+    realm = {
         "realm": "pacc", "enabled": True, "sslRequired": "external",
         "clients": [{"clientId": "pacc-spa", "publicClient": True,
                      "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
@@ -74,6 +74,18 @@ def build_realm(values):
                                     "value": values[key]}]}
                   for suffix, username, code, role, key in accounts]
     }
+    if "OIDC_USERS" in values:
+        realm["smtpServer"] = {"host": "mailpit", "port": "1025", "from": "pacc@example.invalid"}
+        realm["clients"].append({
+            "clientId": "pacc-usuarios", "publicClient": False, "secret": values["OIDC_USERS"],
+            "defaultClientScopes": ["basic", "roles", "kc-admin-api"],
+            "serviceAccountsEnabled": True, "standardFlowEnabled": False, "directAccessGrantsEnabled": False
+        })
+        realm["users"].append({
+            "username": "service-account-pacc-usuarios", "enabled": True,
+            "serviceAccountClientId": "pacc-usuarios", "clientRoles": {"realm-management": ["manage-users"]}
+        })
+    return realm
 
 
 def check_database():
@@ -143,6 +155,7 @@ def main():
                                                  "DOTNET_ENVIRONMENT": "Development",
                                                  "Oidc__Issuer": "http://127.0.0.1:18080/realms/pacc",
                                                  "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+                                                 "Oidc__UsersSecret": values["OIDC_USERS"],
                                                  "Oidc__Origin": "http://localhost:5173",
                                                  "Oidc__MembershipsPath": str(ROOT / "tests/Fixtures/membresias.json"),
                                                  "NO_PROXY": "localhost,127.0.0.1"})

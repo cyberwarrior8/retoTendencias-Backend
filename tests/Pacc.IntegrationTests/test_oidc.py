@@ -30,7 +30,7 @@ CLIENT = "pacc-spa"
 
 
 @contextmanager
-def keycloak(folder, passwords, configure=None):
+def keycloak(folder, passwords, configure=None, network=None):
     # Usar la misma imagen fijada en Compose y un realm sin datos persistentes.
     image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
                                     cwd=ROOT, text=True).strip()
@@ -42,6 +42,7 @@ def keycloak(folder, passwords, configure=None):
     config.write_text(json.dumps(realm))
     container = subprocess.check_output([
         "docker", "run", "--rm", "-d", "-p", "127.0.0.1::8080",
+        *(["--network", network] if network else []),
         "-v", f"{config}:/opt/keycloak/data/import/pacc-realm.json:ro",
         image, "start-dev", "--import-realm"
     ], text=True).strip()

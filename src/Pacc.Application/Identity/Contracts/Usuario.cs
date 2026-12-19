@@ -1,0 +1,19 @@
+using System.Text.Json.Serialization;
+
+namespace Pacc.Application.Identity.Contracts;
+
+public sealed record Usuario(long Id, long TenantId, string Nombre, string Correo, long DepartamentoId,
+    string Estado, string Rol, long Revision, string Resultado, string? Pendiente,
+    [property: JsonIgnore] string Emisor, [property: JsonIgnore] string Cuenta,
+    [property: JsonIgnore] string? Sujeto, [property: JsonIgnore] long RevocadoHasta);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AltaUsuario(string Nombre, string Correo, long DepartamentoId);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EdicionUsuario(string Nombre, long DepartamentoId, long RevisionEsperada);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AccionUsuario(string Accion, long RevisionEsperada);
+
+public sealed record ResultadoProveedor(bool Confirmado, string? Sujeto, string Codigo);

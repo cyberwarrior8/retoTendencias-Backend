@@ -13,10 +13,11 @@ internal sealed class VerificarSesion(IMembresias membresias, IInstituciones ins
     {
         if (context.Resource is not HttpContext http || context.User.Identity?.IsAuthenticated != true ||
             context.User.FindFirst("iss")?.Value is not string issuer ||
-            context.User.FindFirst("sub")?.Value is not string subject)
+            context.User.FindFirst("sub")?.Value is not string subject ||
+            !long.TryParse(context.User.FindFirst("iat")?.Value, out var emitido))
             return;
 
-        var session = await membresias.ConsultarAsync(issuer, subject, http.RequestAborted);
+        var session = await membresias.ConsultarAsync(issuer, subject, emitido, http.RequestAborted);
         if (session is null || !session.Permisos.Contains("sesion.consultar", StringComparer.Ordinal))
             return;
         if (!session.EsPlataforma())

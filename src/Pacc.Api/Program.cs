@@ -16,6 +16,7 @@ app.UseAuthorization();
 app.MapLocalHealth();
 app.MapSesion();
 app.MapInstituciones();
+app.MapUsuarios();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
