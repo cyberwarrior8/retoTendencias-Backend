@@ -20,6 +20,7 @@ app.MapUsuarios();
 app.MapOrganizacion();
 app.MapPeriodos();
 app.MapCatalogo();
+app.MapPresupuesto();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

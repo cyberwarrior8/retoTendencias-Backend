@@ -13,6 +13,9 @@ BEGIN
     END IF;
 END $$;
 SELECT pacc.fijar_contexto(101);
+SET LOCAL pacc.ip='127.0.0.1';
+SET LOCAL pacc.correlacion='db-03-01';
+SET LOCAL pacc.sujeto='presupuesto-a';
 
 DO $$
 DECLARE

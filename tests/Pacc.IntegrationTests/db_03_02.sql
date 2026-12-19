@@ -32,6 +32,9 @@ BEGIN
     END IF;
 END $$;
 SELECT pacc.fijar_contexto(101);
+SET LOCAL pacc.ip='127.0.0.1';
+SET LOCAL pacc.correlacion='db-03-02';
+SET LOCAL pacc.sujeto='presupuesto-a';
 SELECT proyecto_id AS proyecto FROM pacc.proyecto WHERE ejercicio_id=1001 AND codigo='PR-01' \gset
 SELECT * FROM pacc.techos_aplicables(101,1001,'DOP',11,:proyecto);
 
