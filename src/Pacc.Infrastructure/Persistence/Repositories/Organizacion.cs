@@ -78,6 +78,8 @@ public sealed class Organizacion(BaseInstitucional db) : IOrganizacion
                 "PO002" => new FalloOperacion(422, "RESPONSABLE_NO_DISPONIBLE", "responsableId",
                     "Seleccione un usuario activo del departamento correspondiente."),
                 "PO004" => new FalloOperacion(422, "NODO_INMUTABLE", "codigo", "Conserve el tipo y el código."),
+                "PO005" => new FalloOperacion(409, "RESPONSABLE_SUBORDINADO", detalle:
+                    "Revise y retire la asignación incompatible en el centro de costo o área antes de modificar la unidad."),
                 "23505" when error.ConstraintName == "nodo_vigente" =>
                     new FalloOperacion(409, "CODIGO_OCUPADO", "codigo", "El código ya está vigente para este tipo."),
                 "23503" => new FalloOperacion(422, "PADRE_NO_DISPONIBLE", "padreId",

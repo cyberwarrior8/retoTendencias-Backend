@@ -150,7 +150,11 @@ BEGIN
         FOREACH hijo IN ARRAY hijos LOOP
             INSERT INTO pacc.organizacion (tenant_id,tipo,codigo,nombre,padre_id)
             VALUES (institucion,hijo.tipo,hijo.codigo,hijo.nombre,nuevo) RETURNING nodo_id INTO nuevo_hijo;
-            PERFORM pacc.registrar_nodo(institucion,nuevo_hijo,hijo.responsable_id,sujeto,'edicion',hijo);
+            BEGIN
+                PERFORM pacc.registrar_nodo(institucion,nuevo_hijo,hijo.responsable_id,sujeto,'edicion',hijo);
+            EXCEPTION WHEN SQLSTATE 'PO002' THEN
+                RAISE EXCEPTION 'Responsable incompatible en un nodo subordinado' USING ERRCODE='PO005';
+            END;
         END LOOP;
     END IF;
     RETURN nuevo;

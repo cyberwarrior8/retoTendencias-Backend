@@ -116,6 +116,16 @@ class Organizacion(unittest.TestCase):
         self.assertEqual(self.request(503, "/13", "PUT", move)["code"], "AUDITORIA_NO_DISPONIBLE")
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_fallo")
         self.assertEqual(self.request(200), original)
+        child = {"tipo": "centro_costo", "nombre": "Centro A", "codigo": "C1", "padreId": 13,
+                 "responsableId": user["usuarioId"], "revisionEsperada": 1}
+        assigned = self.request(200, "/14", "PUT", child)
+        tree = self.request(200, "?incluirInactivos=true")
+        conflict = self.request(409, "/13", "PUT", move)
+        self.assertEqual(conflict["code"], "RESPONSABLE_SUBORDINADO")
+        self.assertFalse(conflict.get("errors"))
+        self.assertEqual(self.request(200, "?incluirInactivos=true"), tree)
+        self.assertEqual(self.request(200, "/14"), assigned)
+        self.request(200, "/14", "PUT", child | {"responsableId": None, "revisionEsperada": assigned["revision"]})
         moved = self.request(200, "/13", "PUT", move)
         self.assertNotEqual(moved["nodoId"], 13)
         self.assertEqual(moved["padreId"], 12)
@@ -129,11 +139,11 @@ class Organizacion(unittest.TestCase):
         events = json.loads(db.sql("""SELECT json_agg(e ORDER BY evento_id) FROM pacc.evento_auditoria e
                                       WHERE entidad='organizacion'"""))
         self.assertEqual([e["accion"] for e in events],
-                         ["alta", "asignacion", "cierre"] + ["cierre"] * 3 + ["edicion"] * 3)
+                         ["alta", "asignacion", "cierre"] + ["asignacion"] * 2 + ["cierre"] * 3 + ["edicion"] * 3)
         self.assertIsNone(events[0]["anterior"])
         self.assertEqual(events[1]["anterior"]["responsable_id"], user["usuarioId"])
-        self.assertEqual(events[6]["anterior"]["nodo_id"], 13)
-        self.assertEqual(events[6]["posterior"]["nodo_id"], moved["nodoId"])
+        self.assertEqual(events[8]["anterior"]["nodo_id"], 13)
+        self.assertEqual(events[8]["posterior"]["nodo_id"], moved["nodoId"])
         self.assertTrue(all(e["tenant_id"] == 101 and e["sujeto"].endswith("0301") for e in events))
         with self.assertRaises(subprocess.CalledProcessError):
             db.sql(f"BEGIN;\n{down}\nCOMMIT;")
