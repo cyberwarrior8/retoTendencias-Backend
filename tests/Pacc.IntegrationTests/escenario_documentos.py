@@ -23,6 +23,25 @@ def intencion(contenido, revision=0, nombre="Acta.txt", **opciones):
                       "revisionEsperada": revision}, **opciones)
 
 
+def imagen_minio():
+    """Usar la etiqueta explícita, la local conocida o la compilada por INF-02-01."""
+    if os.environ.get("PACC_MINIO_TEST_IMAGE"):
+        return os.environ["PACC_MINIO_TEST_IMAGE"]
+    local = "pacc-local/minio:20251015"
+    if not dev.ENV.is_file() or subprocess.run(
+        ["docker", "image", "inspect", local], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).returncode == 0:
+        return local
+    # El portal llama a este auxiliar desde otro directorio. Consultar solo el
+    # nombre de la imagen del servicio, sin cargar el volumen ni sus credenciales.
+    imagenes = subprocess.check_output(
+        [*dev.COMPOSE, "config", "--images", "minio"], cwd=ROOT, text=True
+    ).splitlines()
+    if len(imagenes) != 1 or not imagenes[0].strip():
+        raise RuntimeError("Indique la imagen local de MinIO en PACC_MINIO_TEST_IMAGE.")
+    return imagenes[0].strip()
+
+
 class AlmacenTemporal:
     def __init__(self):
         self.container = None
@@ -51,7 +70,7 @@ class AlmacenTemporal:
 
     @contextmanager
     def provision(self):
-        image = os.environ.get("PACC_MINIO_TEST_IMAGE", "pacc-local/minio:20251015")
+        image = imagen_minio()
         self.container = subprocess.check_output([
             "docker", "run", "--rm", "--pull=never", "-d", "-p", "127.0.0.1::9000",
             "-e", "MINIO_ROOT_USER=pacc-local", "-e", "MINIO_ROOT_PASSWORD", image, "server", "/data"],
