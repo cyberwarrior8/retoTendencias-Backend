@@ -1,3 +1,4 @@
+using System.Globalization;
 using Npgsql;
 using NpgsqlTypes;
 using Pacc.Application;
@@ -66,15 +67,19 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
     private Task<Periodo> EjecutarAsync(long tenant, string sujeto, NuevoPeriodo? nuevo, long? id,
         CambioPeriodo? cambio, CancellationToken ct) => db.EjecutarAsync(tenant, async (c, tx, token) =>
     {
-        await using var cmd = new NpgsqlCommand("SELECT pacc.gestionar_periodo($1,$2,$3,$4,$5,$6,$7,$8)", c, tx);
+        await using var cmd = new NpgsqlCommand(
+            "SELECT pacc.gestionar_periodo($1,$2,$3,$4,$5,$6,$7::date,$8::date)", c, tx);
         cmd.Parameters.AddWithValue(tenant);
         cmd.Parameters.AddWithValue(sujeto);
         cmd.Parameters.AddWithValue(cambio?.Accion ?? "crear");
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)cambio?.RevisionEsperada ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)nuevo?.EjercicioId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue(NpgsqlDbType.Date, (object?)nuevo?.Desde ?? DBNull.Value);
-        cmd.Parameters.AddWithValue(NpgsqlDbType.Date, (object?)nuevo?.Hasta ?? DBNull.Value);
+        // Evitar que el adaptador sustituya los extremos de DateOnly por infinitos de PostgreSQL.
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Text,
+            (object?)nuevo?.Desde.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Text,
+            (object?)nuevo?.Hasta.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
         try
         {
             var guardado = (long)(await cmd.ExecuteScalarAsync(token))!;

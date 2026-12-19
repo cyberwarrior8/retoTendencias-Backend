@@ -141,6 +141,16 @@ class Periodos(unittest.TestCase):
         db.sql(concurrencia.read_text(encoding="utf8"), "postgres")
         self.assertEqual(self.request(admin, 200, url)["estado"], "cerrado")
         guardar(False)
+        db.sql("""INSERT INTO pacc.ejercicio(tenant_id,ejercicio_id,anio,moneda)
+                  VALUES (101,12001,1,'DOP'), (101,12002,9999,'DOP')""")
+        for eid, year in ((12001, "0001"), (12002, "9999")):
+            dates = {"ejercicioId": eid, "desde": year + "-01-01", "hasta": year + "-12-31"}
+            for field in ("desde", "hasta"):
+                self.request(admin, 400, ROUTE, "POST", {k: v for k, v in dates.items() if k != field})
+            period = self.request(admin, 201, ROUTE, "POST", dates)
+            self.assertEqual({k: period[k] for k in dates}, dates)
+            self.assertEqual(db.sql(f"SELECT isfinite(desde) AND isfinite(hasta) FROM pacc.periodo "
+                                    f"WHERE tenant_id=101 AND ejercicio_id={eid}"), "t")
         with self.assertRaises(subprocess.CalledProcessError):
             db.sql(f"BEGIN;\n{bajar}\nCOMMIT;")
 
