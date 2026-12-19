@@ -56,6 +56,8 @@ class EscenarioBorrador(unittest.TestCase):
                 series += ("035_ejecucion",)
             if "035_ejecucion" in series and "036_parciales" not in series:
                 series += ("036_parciales",)
+            if "035_ejecucion" in series and "038_operacional" not in series:
+                series += ("038_operacional",)
             for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
                 db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
             if "031_procesos" in series:

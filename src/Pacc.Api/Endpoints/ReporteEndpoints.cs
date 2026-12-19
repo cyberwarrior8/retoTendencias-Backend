@@ -18,7 +18,16 @@ internal static class ReporteEndpoints
             .WithDescription("Corte inclusivo ISO 8601 con zona. Trimestre del plan o fecha del pago. " +
                 "Cumplimiento y días de primera recepción por trimestre de orden. Saldo por trimestre de factura. " +
                 "Los porcentajes sin denominador y los indicadores sin datos se devuelven como null.");
-        foreach (var ruta in new[] { opciones, panel })
+        var compras = grupo.MapGet("/compras", (long periodoId, long? departamentoId, int? trimestre, string? moneda,
+            string? corte, long? proyectoId, string? proveedor, long? partidaId, int? pagina, int? limite,
+            HttpContext http, ConsultarCompras servicio, CancellationToken ct) =>
+                servicio.EjecutarAsync(http.Sesion(), periodoId, departamentoId, trimestre, moneda, corte,
+                    proyectoId, proveedor, partidaId, pagina, limite, ct))
+            .WithName("ReporteCompras").WithSummary("Consultar documentos y totales por etapa del período")
+            .WithDescription("Una fila por documento en orden de fecha e ID. El proyecto debe estar entre los orígenes. " +
+                "Proveedor exacto y partida de la orden. Trimestre de fecha fiscal. Límite 1 a 100, 25 por defecto. " +
+                "Conserve filtros y corte ISO con zona para las páginas posteriores a la primera.");
+        foreach (var ruta in new[] { opciones, panel, compras })
             foreach (var estado in new[] { 400, 401, 403, 404, 409, 422, 500, 503 })
                 ruta.Produces<ApiProblem>(estado, "application/problem+json");
     }

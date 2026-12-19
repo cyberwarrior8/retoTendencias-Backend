@@ -51,6 +51,11 @@ public sealed class GestionarEjecucion(IEjecucion ejecucion)
             throw Error("cantidad", "Use una cantidad positiva con hasta cuatro decimales.");
         else
             unidades = cantidad;
+        if (datos.Proveedor is not null && (datos.Tipo != "orden" || datos.Proveedor.Length > 120 ||
+            string.IsNullOrWhiteSpace(datos.Proveedor) || datos.Proveedor != datos.Proveedor.Trim() || datos.Proveedor.Any(char.IsControl)))
+            throw Error("proveedor", "Indique el proveedor de la orden sin espacios en los extremos, hasta 120 caracteres.");
+        if (datos.PartidaId is not null && (datos.Tipo != "orden" || datos.PartidaId <= 0))
+            throw Error("partidaId", "Seleccione una partida del ejercicio solo para la orden.");
         if (datos.ReferenciaOperacion == Guid.Empty)
             throw Error("referenciaOperacion", "Indique un UUID de operación.");
         return ejecucion.RegistrarAsync(actor, solicitudId, datos with { Numero = datos.Numero!.ToUpperInvariant() },
