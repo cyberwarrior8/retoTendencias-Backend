@@ -79,10 +79,16 @@ class EscenarioCompras(EscenarioPublicacion):
                                      (departamento, trimestre, "Oficina", "RES", "211101")]
         return line
 
-    def solapar(self, db, first, second, actor=COMPRAS, antes_de_liberar=""):
-        # El periodo bloquea al primer POST. El segundo puede esperar por la referencia o por el periodo.
+    def solapar(self, db, first, second, actor=COMPRAS, antes_de_liberar="", *, solicitud_de=None):
+        # El primer POST espera por la fila. El segundo puede esperar por la referencia o por la misma fila.
+        if solicitud_de is None:
+            row = f"periodo WHERE tenant_id=101 AND periodo_id={self.draft['periodoId']}"
+            path, function = PROCESOS, "iniciar_compra"
+        else:
+            row = f"proceso_compra WHERE tenant_id=101 AND proceso_id={solicitud_de}"
+            path, function = f"{PROCESOS}/{solicitud_de}/solicitud", "generar_solicitud"
         barrier = f"""BEGIN;
-            SELECT FROM pacc.periodo WHERE tenant_id=101 AND periodo_id={self.draft["periodoId"]} FOR UPDATE;
+            SELECT FROM pacc.{row} FOR UPDATE;
             SELECT pg_advisory_xact_lock(3106,2);
             DO $$
             DECLARE hasta timestamptz := clock_timestamp()+interval '7 seconds';
@@ -91,7 +97,7 @@ class EscenarioCompras(EscenarioPublicacion):
                     PERFORM pg_stat_clear_snapshot();
                     EXIT WHEN (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
                         AND usename='pacc_app' AND wait_event_type='Lock'
-                        AND query LIKE '%pacc.iniciar_compra(%')=2;
+                        AND query LIKE '%pacc.{function}(%')=2;
                     IF clock_timestamp()>hasta THEN RAISE EXCEPTION 'Faltó el solapamiento de las compras'; END IF;
                     PERFORM pg_sleep(0.02);
                 END LOOP;
@@ -100,7 +106,7 @@ class EscenarioCompras(EscenarioPublicacion):
             COMMIT;"""
 
         def post(data):
-            req = Request(self.base + PROCESOS, method="POST", headers={
+            req = Request(self.base + path, method="POST", headers={
                 "Authorization": "Bearer " + self.tokens[actor], "Content-Type": "application/json"
             }, data=json.dumps(data).encode())
             try:

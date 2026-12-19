@@ -42,8 +42,12 @@ public sealed class Procesos(BaseInstitucional db) : IProcesos
             await Autorizar(cn, tx, actor, token);
             await using var cmd = new NpgsqlCommand("""
                 SELECT ejercicio_id,periodo_id,version_id,grupo_id,revision,corte,departamento_id,
-                    trimestre,codigo_unspsc,rubro,codigo_unidad,codigo_auxiliar,moneda,importe::text,bloqueo,origenes
-                FROM pacc.lineas_compra WHERE tenant_id=$1 ORDER BY corte DESC,version_id DESC,grupo_id
+                    trimestre,codigo_unspsc,rubro,codigo_unidad,codigo_auxiliar,moneda,importe::text,bloqueo,origenes,
+                    ARRAY(SELECT DISTINCT c.proceso_id FROM pacc.origen_plan o
+                        JOIN pacc.origen_compra c USING (tenant_id,requerimiento_id,linea_id,trimestre)
+                        WHERE (o.tenant_id,o.version_id,o.grupo_id)=(l.tenant_id,l.version_id,l.grupo_id)
+                        ORDER BY c.proceso_id)
+                FROM pacc.lineas_compra l WHERE tenant_id=$1 ORDER BY corte DESC,version_id DESC,grupo_id
                 """, cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             List<LineaCompra> result = [];
@@ -52,7 +56,7 @@ public sealed class Procesos(BaseInstitucional db) : IProcesos
                 result.Add(new(row.GetInt64(0), row.GetInt64(1), row.GetInt64(2), row.GetInt64(3), row.GetInt64(4),
                     row.GetFieldValue<DateTimeOffset>(5), row.GetInt64(6), row.GetInt16(7), row.GetString(8),
                     row.GetString(9), row.GetString(10), row.GetString(11), row.GetString(12), row.GetString(13),
-                    row.IsDBNull(14), row.IsDBNull(14) ? null : row.GetString(14), row.GetInt32(15)));
+                    row.IsDBNull(14), row.IsDBNull(14) ? null : row.GetString(14), row.GetInt32(15), row.GetFieldValue<long[]>(16)));
             return result.ToArray();
         }, ct);
 
@@ -100,22 +104,90 @@ public sealed class Procesos(BaseInstitucional db) : IProcesos
     private static async Task<ProcesoCompra> Leer(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
         long? id, Guid? referencia, CancellationToken ct)
     {
+        var fichas = await Fichas(cn, tx, actor, id, referencia, null, ct);
+        return fichas.Length == 0 ? throw new FalloOperacion(404) : fichas[0].Proceso;
+    }
+
+    public Task<FichaCompra[]> ListarAsync(SesionAutorizada actor, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
+        {
+            await Autorizar(cn, tx, actor, token);
+            return await Fichas(cn, tx, actor, null, null, null, token);
+        }, ct);
+
+    public Task<FichaCompra> SolicitudAsync(SesionAutorizada actor, long id, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
+        {
+            await Autorizar(cn, tx, actor, token);
+            return await Solicitud(cn, tx, actor, id, token);
+        }, ct);
+
+    public Task<FichaCompra> GenerarAsync(SesionAutorizada actor, long procesoId, GenerarSolicitud datos, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("SELECT pacc.generar_solicitud($1,$2,$3,$4,$5)", cn, tx);
+            cmd.Parameters.AddWithValue(actor.TenantId);
+            cmd.Parameters.AddWithValue(actor.Sujeto);
+            cmd.Parameters.AddWithValue(procesoId);
+            cmd.Parameters.AddWithValue(datos.RevisionEsperada);
+            cmd.Parameters.AddWithValue(datos.ReferenciaOperacion);
+            long id;
+            try
+            {
+                id = (long)(await cmd.ExecuteScalarAsync(token))!;
+            }
+            catch (PostgresException ex)
+            {
+                throw ex.SqlState switch
+                {
+                    "P0002" => new FalloOperacion(404),
+                    "PH001" => new FalloOperacion(409, "CONFLICTO_IDEMPOTENCIA"),
+                    "PH003" => new FalloOperacion(409, "REVISION_OBSOLETA"),
+                    "PC606" => new FalloOperacion(409, "SOLICITUD_EXISTENTE"),
+                    "PC607" => new FalloOperacion(409, "PROCESO_NO_ELEGIBLE"),
+                    _ => ex
+                };
+            }
+            return await Solicitud(cn, tx, actor, id, token);
+        }, ct);
+
+    private static async Task<FichaCompra> Solicitud(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
+        long id, CancellationToken ct)
+    {
+        var fichas = await Fichas(cn, tx, actor, null, null, id, ct);
+        return fichas.Length == 0 ? throw new FalloOperacion(404) : fichas[0];
+    }
+
+    private static async Task<FichaCompra[]> Fichas(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
+        long? id, Guid? referencia, long? solicitud, CancellationToken ct)
+    {
         await using var cmd = new NpgsqlCommand("""
             SELECT p.proceso_id,'PC-'||p.proceso_id::text,x.expediente_id,p.ejercicio_id,p.periodo_id,
-                p.version_id,p.grupo_id,p.revision,p.estado,p.modalidad,g.moneda,g.importe::text,p.operacion,p.creado
+                p.version_id,p.grupo_id,p.revision,p.estado,p.modalidad,g.moneda,g.importe::text,p.operacion,p.creado,
+                s.solicitud_id,'SC-'||s.solicitud_id::text,s.operacion,s.creada
             FROM pacc.proceso_compra p JOIN pacc.expediente x USING (tenant_id,proceso_id)
             JOIN pacc.grupo_plan g USING (tenant_id,version_id,grupo_id)
-            WHERE p.tenant_id=$1 AND (p.proceso_id=$2 OR (p.operacion=$3 AND p.sujeto=$4))
+            LEFT JOIN pacc.solicitud_compra s USING (tenant_id,proceso_id,expediente_id)
+            WHERE p.tenant_id=$1 AND ($2 IS NULL OR p.proceso_id=$2)
+                AND ($3 IS NULL OR (p.operacion=$3 AND p.sujeto=$4))
+                AND ($5 IS NULL OR s.solicitud_id=$5)
+            ORDER BY p.proceso_id DESC
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.TenantId);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)referencia ?? DBNull.Value);
         cmd.Parameters.AddWithValue(actor.Sujeto);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)solicitud ?? DBNull.Value);
         await using var row = await cmd.ExecuteReaderAsync(ct);
-        if (!await row.ReadAsync(ct))
-            throw new FalloOperacion(404);
-        return new(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetInt64(3), row.GetInt64(4),
-            row.GetInt64(5), row.GetInt64(6), row.GetInt64(7), row.GetString(8), row.GetString(9),
-            row.GetString(10), row.GetString(11), row.GetGuid(12), row.GetFieldValue<DateTimeOffset>(13));
+        List<FichaCompra> result = [];
+        while (await row.ReadAsync(ct))
+        {
+            var proceso = new ProcesoCompra(row.GetInt64(0), row.GetString(1), row.GetInt64(2), row.GetInt64(3), row.GetInt64(4),
+                row.GetInt64(5), row.GetInt64(6), row.GetInt64(7), row.GetString(8), row.GetString(9),
+                row.GetString(10), row.GetString(11), row.GetGuid(12), row.GetFieldValue<DateTimeOffset>(13));
+            result.Add(new(proceso, row.IsDBNull(14) ? null :
+                new(row.GetInt64(14), row.GetString(15), row.GetGuid(16), row.GetFieldValue<DateTimeOffset>(17))));
+        }
+        return result.ToArray();
     }
 }

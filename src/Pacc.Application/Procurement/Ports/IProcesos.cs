@@ -9,4 +9,7 @@ public interface IProcesos
     Task<LineaCompra[]> LineasAsync(SesionAutorizada actor, CancellationToken ct);
     Task<ProcesoCompra> IniciarAsync(SesionAutorizada actor, IniciarCompra solicitud, CancellationToken ct);
     Task<ProcesoCompra> ConsultarAsync(SesionAutorizada actor, long? procesoId, Guid? referencia, CancellationToken ct);
+    Task<FichaCompra[]> ListarAsync(SesionAutorizada actor, CancellationToken ct);
+    Task<FichaCompra> SolicitudAsync(SesionAutorizada actor, long id, CancellationToken ct);
+    Task<FichaCompra> GenerarAsync(SesionAutorizada actor, long procesoId, GenerarSolicitud datos, CancellationToken ct);
 }
