@@ -17,6 +17,8 @@ using Pacc.Application.Interoperability.Ports;
 using Pacc.Application.Planning.Commands;
 using Pacc.Application.Planning.Contracts;
 using Pacc.Application.Planning.Ports;
+using Pacc.Application.Reporting.Ports;
+using Pacc.Application.Reporting.Queries;
 using Pacc.Infrastructure.Catalog;
 using Pacc.Infrastructure.Persistence;
 using Pacc.Infrastructure.Persistence.Repositories;
@@ -50,6 +52,8 @@ internal static class Persistencia
         builder.Services.AddScoped<GestionarProcesos>();
         builder.Services.AddScoped<IEjecucion, Ejecucion>();
         builder.Services.AddScoped<GestionarEjecucion>();
+        builder.Services.AddScoped<IReportes, Reportes>();
+        builder.Services.AddScoped<ConsultarPanel>();
         builder.Services.AddScoped<ISeguimiento, Seguimiento>();
         builder.Services.AddScoped<ConsultarSeguimiento>();
         builder.Services.AddScoped<IPresupuesto, Presupuesto>();

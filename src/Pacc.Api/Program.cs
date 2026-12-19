@@ -30,6 +30,7 @@ app.MapCatalogo();
 app.MapPresupuesto();
 app.MapAuditoria();
 app.MapCompras();
+app.MapReportes();
 app.MapDocumentos();
 if (app.Environment.IsDevelopment())
 {

@@ -11339,6 +11339,272 @@
         ]
       }
     },
+    "/api/v1/reportes/opciones": {
+      "get": {
+        "tags": [
+          "Reportes"
+        ],
+        "summary": "Listar períodos y departamentos visibles para el usuario",
+        "operationId": "OpcionesReporte",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpcionesReporte"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
+    "/api/v1/reportes/panel": {
+      "get": {
+        "tags": [
+          "Reportes"
+        ],
+        "summary": "Conciliar el plan publicado y la ejecución registrada al corte",
+        "description": "Corte inclusivo ISO 8601 con zona. Trimestre del plan o fecha del pago. Cumplimiento y días de primera recepción por trimestre de orden. Saldo por trimestre de factura. Los porcentajes sin denominador y los indicadores sin datos se devuelven como null.",
+        "operationId": "PanelEjecucion",
+        "parameters": [
+          {
+            "name": "periodoId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "departamentoId",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "trimestre",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "moneda",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "corte",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelEjecucion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/expedientes/{id}/documentos/{documentoId}/cargas": {
       "post": {
         "tags": [
@@ -14191,6 +14457,30 @@
           }
         }
       },
+      "DepartamentoPanel": {
+        "required": [
+          "departamentoId",
+          "nombre",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Indicadores"
+          }
+        }
+      },
       "DepartamentoPresupuestario": {
         "required": [
           "departamentoId",
@@ -14209,6 +14499,26 @@
           },
           "codigo": {
             "type": "string"
+          },
+          "nombre": {
+            "type": "string"
+          }
+        }
+      },
+      "DepartamentoReporte": {
+        "required": [
+          "departamentoId",
+          "nombre"
+        ],
+        "type": "object",
+        "properties": {
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           },
           "nombre": {
             "type": "string"
@@ -15445,6 +15755,73 @@
           }
         }
       },
+      "Indicadores": {
+        "required": [
+          "estado",
+          "planificado",
+          "ejecutado",
+          "desviacion",
+          "porcentajeEjecucion",
+          "variacion",
+          "pendientePago",
+          "cumplimiento",
+          "tiempoMedioDias"
+        ],
+        "type": "object",
+        "properties": {
+          "estado": {
+            "type": "string"
+          },
+          "planificado": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ejecutado": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "desviacion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "porcentajeEjecucion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "variacion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendientePago": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cumplimiento": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tiempoMedioDias": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "IniciarCompra": {
         "required": [
           "versionId",
@@ -16099,6 +16476,27 @@
           }
         }
       },
+      "OpcionesReporte": {
+        "required": [
+          "periodos",
+          "departamentos"
+        ],
+        "type": "object",
+        "properties": {
+          "periodos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodoReporte"
+            }
+          },
+          "departamentos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartamentoReporte"
+            }
+          }
+        }
+      },
       "OrigenPlan": {
         "required": [
           "requerimientoId",
@@ -16276,6 +16674,70 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InsumoCatalogo"
+            }
+          }
+        }
+      },
+      "PanelEjecucion": {
+        "required": [
+          "periodo",
+          "versionId",
+          "corte",
+          "departamentoId",
+          "trimestre",
+          "total",
+          "trimestres",
+          "departamentos"
+        ],
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "$ref": "#/components/schemas/PeriodoReporte"
+          },
+          "versionId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "corte": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "trimestre": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Indicadores"
+          },
+          "trimestres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrimestrePanel"
+            }
+          },
+          "departamentos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartamentoPanel"
             }
           }
         }
@@ -16462,6 +16924,54 @@
           },
           "moneda": {
             "type": "string"
+          }
+        }
+      },
+      "PeriodoReporte": {
+        "required": [
+          "periodoId",
+          "ejercicioId",
+          "anio",
+          "moneda",
+          "desde",
+          "hasta"
+        ],
+        "type": "object",
+        "properties": {
+          "periodoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "ejercicioId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "anio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "moneda": {
+            "type": "string"
+          },
+          "desde": {
+            "type": "string",
+            "format": "date"
+          },
+          "hasta": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -17836,6 +18346,26 @@
           }
         }
       },
+      "TrimestrePanel": {
+        "required": [
+          "trimestre",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "trimestre": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Indicadores"
+          }
+        }
+      },
       "Usuario": {
         "required": [
           "id",
@@ -18179,6 +18709,9 @@
     },
     {
       "name": "Compras"
+    },
+    {
+      "name": "Reportes"
     },
     {
       "name": "Documentos"
