@@ -79,6 +79,12 @@ internal static class ContractExample
                 }
                 EjemplosCatalogo.Aplicar(doc);
                 EjemplosCabecera.Aplicar(doc);
+                var archivo = doc.Paths["/api/v1/reportes/compras/exportar"].Operations![HttpMethod.Get];
+                foreach (var medio in archivo.Responses!["200"].Content!.Values)
+                    medio.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+                foreach (var parametro in archivo.Parameters!.OfType<OpenApiParameter>())
+                    if (parametro.Name is "corte" or "formato")
+                        parametro.Required = true;
                 var adjuntar = doc.Paths["/api/v1/expedientes/{id}/cargas/{referencia}/contenido"].Operations![HttpMethod.Put];
                 var descargar = doc.Paths["/api/v1/expedientes/{id}/documentos/{documentoId}/versiones/{version}/contenido"]
                     .Operations![HttpMethod.Get];

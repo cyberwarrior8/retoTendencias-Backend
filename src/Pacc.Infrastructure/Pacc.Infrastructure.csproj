@@ -2,6 +2,9 @@
   <ItemGroup>
     <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="ClosedXML" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+    <PackageReference Include="PDFsharp" />
+    <EmbeddedResource Include="Reporting/Plantillas/digecog-demo-1.json" />
     <ProjectReference Include="../Pacc.Application/Pacc.Application.csproj" />
     <ProjectReference Include="../Pacc.Domain/Pacc.Domain.csproj" />
     <PackageReference Include="Npgsql" />

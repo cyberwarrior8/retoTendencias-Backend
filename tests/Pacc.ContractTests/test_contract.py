@@ -86,6 +86,18 @@ class Contract(unittest.TestCase):
         cls.document = get(cls.base, DOC)[2]
         cls.operation = cls.document["paths"][ROUTE]["get"]
 
+    def test_exportacion_compras(self):
+        path = "/api/v1/reportes/compras/exportar"
+        ruta = self.document["paths"][path]["get"]
+        self.assertEqual(ruta["security"], [{"PaccOidc": []}])
+        campos = {p["name"] for p in ruta["parameters"] if p.get("required")}
+        self.assertTrue({"periodoId", "formato", "corte"}.issubset(campos))
+        medios = ruta["responses"]["200"]["content"]
+        self.assertEqual(set(medios), {"text/csv", "application/pdf",
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+        self.assertTrue(all(m["schema"]["format"] == "binary" for m in medios.values()))
+        self.assertEqual(get(self.base, path + "?periodoId=1&formato=csv")[0], 401)
+
     def test_documentos(self):
         paths = self.document["paths"]
         root = "/api/v1/expedientes/{id}"

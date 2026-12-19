@@ -1,0 +1,25 @@
+{
+  "Version": "DIGECOG-DEMO-1",
+  "Columnas": [
+    "Plantilla",
+    "Registro",
+    "Fecha",
+    "Tipo",
+    "Número",
+    "Origen",
+    "Solicitud",
+    "Expediente",
+    "Versión",
+    "Grupo",
+    "Departamento",
+    "Nombre",
+    "Trimestre",
+    "Proyectos",
+    "Proveedor",
+    "Partida",
+    "Auxiliar",
+    "Rubro",
+    "Importe",
+    "Moneda"
+  ]
+}
