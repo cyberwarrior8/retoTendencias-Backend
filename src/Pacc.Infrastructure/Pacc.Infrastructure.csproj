@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="ClosedXML" />
     <ProjectReference Include="../Pacc.Application/Pacc.Application.csproj" />
     <ProjectReference Include="../Pacc.Domain/Pacc.Domain.csproj" />
