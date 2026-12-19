@@ -83,7 +83,9 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
                 ORDER BY revision DESC LIMIT 1
             ) v ON true
             WHERE r.tenant_id=$3 AND ($4 IS NULL OR r.departamento_id=$4) AND ($5 IS NULL OR r.periodo_id=$5)
-                AND ($6 IS NULL OR r.requerimiento_id=$6) AND v.estado='borrador'
+                AND ($6 IS NULL OR r.requerimiento_id=$6) AND (v.estado='borrador'
+                    OR ($7 AND ($6 IS NOT NULL OR $2 IS NOT NULL) AND v.estado IN ('observado','corregido')
+                        AND pacc.sujeto_unico(r.tenant_id,$1)))
             ORDER BY v.instante DESC,r.requerimiento_id
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.Sujeto);
@@ -92,6 +94,7 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
         Id(cmd, actor.DepartamentoId);
         Id(cmd, periodo);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)id ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(actor.Rol == "planificador" && actor.DepartamentoId is > 0);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         List<CabeceraBorrador> borradores = [];
         long? Nullable(int i) => rows.IsDBNull(i) ? null : rows.GetInt64(i);
@@ -142,7 +145,7 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
             "Revise la vigencia, el ejercicio y el ámbito del dato."),
         "PH003" => new FalloOperacion(409, "REVISION_OBSOLETA", "revisionEsperada",
             "La revisión cambió. Consulte la última antes de continuar."),
-        "PH004" => new FalloOperacion(409, "ESTADO_NO_EDITABLE", detalle: "El requerimiento ya no es un borrador."),
+        "PH004" => new FalloOperacion(409, "ESTADO_NO_EDITABLE", detalle: "El estado actual no permite editar este requerimiento."),
         _ => ex
     };
 

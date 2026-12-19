@@ -16,22 +16,28 @@ public sealed class DecidirRequerimiento(ITransiciones repo)
     public Task<Transicion> EjecutarAsync(SesionAutorizada actor, string id, AccionRequerimiento datos, CancellationToken ct)
     {
         Consultar(actor, id);
+        var revisor = actor.Rol == "presupuesto" ? "presupuesto" : "director";
         var (rol, permiso) = datos.Accion switch
         {
             "EnviarRevision" => ("planificador", "requerimientos.enviar"),
             "AprobarArea" => ("director", "aprobaciones.aprobar_area"),
+            "Observar" => (revisor, "aprobaciones.observar"),
+            "Rechazar" => (revisor, "aprobaciones.rechazar"),
+            "Corregir" => ("planificador", "requerimientos.editar"),
             _ => throw new FalloOperacion(422, "ACCION_INVALIDA", "accion", "Seleccione una acción disponible.")
         };
-        if (actor.Rol != rol || actor.DepartamentoId is not > 0)
+        if (actor.Rol != rol || (rol == "presupuesto" ? actor.DepartamentoId is not null : actor.DepartamentoId is not > 0))
             throw new FalloOperacion(403);
         actor.Exigir(permiso, actor.TenantId, actor.DepartamentoId);
-        if (rol == "director")
+        if (rol != "planificador")
             actor.Exigir("aprobaciones.consultar", actor.TenantId, actor.DepartamentoId);
         if (datos.RevisionEsperada <= 0)
             throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Indique la revisión actual.");
         if (datos.ReferenciaOperacion == Guid.Empty)
             throw new FalloOperacion(422, campo: "referenciaOperacion", detalle: "Use una referencia UUID nueva.");
         var motivo = string.IsNullOrWhiteSpace(datos.Motivo) ? null : datos.Motivo.Trim();
+        if (motivo is null && datos.Accion is "Observar" or "Rechazar")
+            throw new FalloOperacion(422, "MOTIVO_REQUERIDO", "motivo", "Indique el motivo de la decisión.");
         if (motivo?.EnumerateRunes().Count() > 1000 || motivo?.Contains('\0') == true)
             throw new FalloOperacion(422, campo: "motivo", detalle: "Use como máximo 1 000 caracteres válidos.");
         return repo.EjecutarAsync(actor, id, datos with { Motivo = motivo }, ct);

@@ -17,16 +17,22 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             {
                 "EnviarRevision" => "SELECT pacc.enviar_revision($1,$2,$3,$4,$5,$6,$7)",
                 "AprobarArea" => "SELECT pacc.aprobar_area($1,$2,$3,$4,$5,$6,$7)",
+                "Observar" or "Corregir" or "Rechazar" => "SELECT pacc.resolver_revision($1,$2,$3,$4,$5,$6,$7,$8,$9)",
                 _ => throw new FalloOperacion(422, "ACCION_INVALIDA")
             };
             await using var cmd = new NpgsqlCommand(sql, cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(actor.Sujeto);
-            cmd.Parameters.AddWithValue(actor.DepartamentoId!.Value);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
             cmd.Parameters.AddWithValue(id);
             cmd.Parameters.AddWithValue(accion.RevisionEsperada);
             cmd.Parameters.AddWithValue(accion.ReferenciaOperacion);
             cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)accion.Motivo ?? DBNull.Value);
+            if (accion.Accion is "Observar" or "Corregir" or "Rechazar")
+            {
+                cmd.Parameters.AddWithValue(accion.Accion);
+                cmd.Parameters.AddWithValue(actor.Rol);
+            }
             try
             {
                 await cmd.ExecuteNonQueryAsync(token);
@@ -37,6 +43,8 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                 {
                     "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
                         "La acción requiere un periodo abierto y dentro de sus fechas."),
+                    "PT005" => new FalloOperacion(422, "MOTIVO_REQUERIDO", "motivo",
+                        "Explique la respuesta cuando no haya cambiado los datos."),
                     "PT001" => new FalloOperacion(409, "TRANSICION_NO_DISPONIBLE", "accion",
                         "El estado vigente no permite esta acción."),
                     "PT002" => new FalloOperacion(422, "CABECERA_INCOMPLETA", ex.ColumnName,

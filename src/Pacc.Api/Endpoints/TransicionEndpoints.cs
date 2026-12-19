@@ -12,10 +12,20 @@ internal static class TransicionEndpoints
         group.MapPost("/{id}/acciones", (string id, AccionRequerimiento datos, HttpContext http,
             DecidirRequerimiento servicio, CancellationToken ct) =>
             servicio.EjecutarAsync(http.Sesion(), id, datos, ct))
-            .WithName("DecidirRequerimiento").WithSummary("Enviar a revisión o aprobar en el área sin reservar saldo")
-            .WithDescription("EnviarRevision requiere requerimientos.enviar. AprobarArea requiere el director asignado " +
-                "al área y aprobaciones.aprobar_area. Ambas usan la revisión vigente, un UUID por operación y motivo opcional.")
+            .WithName("DecidirRequerimiento").WithSummary("Enviar, aprobar en el área, observar, corregir o rechazar")
+            .WithDescription("EnviarRevision y Corregir son acciones del planificador. AprobarArea requiere el director " +
+                "asignado. Observar y Rechazar exigen motivo y el actor de la etapa. Corregir requiere una explicación " +
+                "si los datos no cambiaron. Utilice la revisión vigente y un UUID por operación.")
             .Respuestas();
+        group.MapGet("/correcciones", (long? periodoId, HttpContext http, ConsultarSeguimiento servicio, CancellationToken ct) =>
+            servicio.CorreccionesAsync(http.Sesion(), periodoId, ct))
+            .WithName("ListarCorrecciones").WithSummary("Consultar devoluciones y rechazos del departamento").Respuestas();
+        group.MapGet("/{id}/cronologia", (string id, HttpContext http, ConsultarSeguimiento servicio, CancellationToken ct) =>
+            servicio.CronologiaAsync(http.Sesion(), id, ct))
+            .WithName("CronologiaRequerimiento").WithSummary("Consultar las revisiones y sus motivos").Respuestas();
+        group.MapGet("/{id}/detalle-revision", (string id, HttpContext http, ConsultarSeguimiento servicio, CancellationToken ct) =>
+            servicio.DetalleAsync(http.Sesion(), id, ct))
+            .WithName("DetalleRevision").WithSummary("Consultar el detalle vigente del requerimiento enviado").Respuestas();
         group.MapGet("/{id}/acciones/{referencia:guid}", (string id, Guid referencia, HttpContext http,
             DecidirRequerimiento servicio, CancellationToken ct) =>
             servicio.ConfirmacionAsync(http.Sesion(), id, referencia, ct))

@@ -18,12 +18,12 @@ public sealed class Lineas(BaseInstitucional db) : ILineas
         db.EjecutarAsync(actor.TenantId, (cn, tx, token) => Leer(cn, tx, actor, id, referencia, token), ct);
 
     internal static async Task<DetalleBorrador> Leer(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
-        string id, Guid? referencia, CancellationToken ct)
+        string id, Guid? referencia, CancellationToken ct, bool seguimiento = false)
     {
         // El orden del último reemplazo también se conserva tras un cambio de cabecera.
         await using var cmd = new NpgsqlCommand("""
             WITH elegida AS MATERIALIZED (
-                SELECT r.tenant_id,r.ejercicio_id,r.requerimiento_id,v.revision,v.estado,e.moneda
+                SELECT r.tenant_id,r.ejercicio_id,r.requerimiento_id,r.departamento_id,v.area_id,v.revision,v.estado,e.moneda
                 FROM pacc.requerimiento r
                 JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
                 JOIN pacc.revision_requerimiento v USING (tenant_id,ejercicio_id,requerimiento_id)
@@ -46,13 +46,19 @@ public sealed class Lineas(BaseInstitucional db) : ILineas
                 d.importe_t4,d.importe_anual
             FROM elegida v LEFT JOIN pacc.detalle_requerimiento d USING (tenant_id,ejercicio_id,requerimiento_id,revision)
             LEFT JOIN orden USING (linea_id)
-            WHERE v.estado='borrador' ORDER BY orden.posicion,d.linea_id
+            WHERE CASE WHEN $6 THEN v.estado<>'borrador' AND pacc.puede_consultar_revision(
+                    v.tenant_id,v.departamento_id,v.area_id,v.requerimiento_id,$7,$5)
+                ELSE v.estado='borrador' OR ($7='planificador' AND $3 IS NOT NULL
+                    AND v.estado IN ('observado','corregido') AND pacc.sujeto_unico(v.tenant_id,$5)) END
+            ORDER BY orden.posicion,d.linea_id
             """, cn, tx);
         cmd.Parameters.AddWithValue(actor.TenantId);
         cmd.Parameters.AddWithValue(id);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)referencia ?? DBNull.Value);
         cmd.Parameters.AddWithValue(actor.Sujeto);
+        cmd.Parameters.AddWithValue(seguimiento);
+        cmd.Parameters.AddWithValue(actor.Rol);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         if (!await rows.ReadAsync(ct))
             throw new FalloOperacion(404);

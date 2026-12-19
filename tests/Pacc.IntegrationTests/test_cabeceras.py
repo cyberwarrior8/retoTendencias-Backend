@@ -64,7 +64,7 @@ class EscenarioBorrador(unittest.TestCase):
 
 class Cabeceras(EscenarioBorrador):
     def test_cabeceras(self):
-        self.ejecutar("019_cabeceras", self.check_flow)
+        self.ejecutar("019_cabeceras", self.check_flow, ("024_resoluciones",))
 
     def check_flow(self, db):
         self.request("plataforma", 403, ROUTE)
