@@ -5,7 +5,7 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from escenario_aprobacion import A, B, ADMIN, DIRECTOR, OTRO, PRESUPUESTO, EscenarioAprobacion
+from escenario_aprobacion import A, B, ADMIN, DIRECTOR, OTRO, PRESUPUESTO, USERS, EscenarioAprobacion
 from test_cabeceras import ROUTE, operation, dev
 from test_envio import CONTEXT, balances, send
 from test_lineas import PAPER, save
@@ -96,9 +96,16 @@ class Resoluciones(EscenarioAprobacion):
         self.assertEqual(history, self.request(PRESUPUESTO, 200, log))
         self.request(B, 404, log)
         self.assertEqual(self.request(DIRECTOR, 200, path + "/" + data["referenciaOperacion"]), observed)
+        self.revocation(DIRECTOR, path, observed, "director", "consultor")
+        self.revocation(PRESUPUESTO, path, rejected, "presupuesto", "presupuesto")
+        self.revert()
+        self.transfer()
         self.race()
         closed = self.enviar()
         self.request(DIRECTOR, 200, closed + "/acciones", "POST", decide("Observar", 3, "Verificar"))
+        self.assertEqual(balances(db), before)
+        self.reservation(db)
+        before = balances(db)
         self.request(ADMIN, 200, "/api/v1/periodos/" + str(self.draft["periodoId"]) + "/estado", "PUT",
                      {"accion": "cerrar", "revisionEsperada": 1})
         self.assertEqual(self.request(A, 409, closed + "/acciones", "POST",
@@ -114,6 +121,76 @@ class Resoluciones(EscenarioAprobacion):
         self.request(PRESUPUESTO, 404, detail)
         self.request(PRESUPUESTO, 404, path + "/" + rejected["referenciaOperacion"])
         self.request(PRESUPUESTO, 403, path, "POST", decide("Rechazar", 15, "Sin acceso"))
+
+    def revocation(self, actor, path, receipt, role, downgraded):
+        confirm = path + "/" + receipt["referenciaOperacion"]
+        resource = f"{USERS}/{self.users[actor]}/permisos"
+        self.assertEqual(self.request(actor, 200, confirm), receipt)
+        changed = self.request(ADMIN, 200, resource, "PUT", {
+            "revisionEsperada": 2, "rol": downgraded, "permisos": ["requerimientos.consultar"]})
+        self.request(actor, 404, confirm)
+        self.request(ADMIN, 200, resource, "PUT", {"revisionEsperada": changed["revision"],
+                                                  "rol": role, "permisos": self.grants[role]})
+        self.assertEqual(self.request(actor, 200, confirm), receipt)
+
+    def revert(self):
+        route = self.enviar()
+        path = route + "/acciones"
+        self.request(DIRECTOR, 200, path, "POST", decide("Observar", 3, "Revisar importe"))
+        self.request(A, 200, route + "/lineas", "PUT", save(4, PAPER | {"precioUnitario": "9.00"}))
+        self.request(A, 200, path, "POST", decide("Corregir", 5))
+        restored = self.request(A, 200, route + "/lineas", "PUT", save(6, PAPER))
+        self.assertEqual(restored["estado"], "observado")
+        self.assertEqual(self.request(A, 409, path, "POST", send(7))["code"], "TRANSICION_NO_DISPONIBLE")
+        self.assertEqual(self.request(A, 422, path, "POST", decide("Corregir", 7))["code"], "MOTIVO_REQUERIDO")
+        self.request(A, 200, path, "POST", decide("Corregir", 7, "Precio confirmado"))
+        edit = operation(self.draft, revisionEsperada=8)
+        self.assertEqual(self.request(A, 200, route + "/cabecera", "PUT", edit)["estado"], "observado")
+        self.request(A, 409, path, "POST", send(9))
+        self.request(A, 200, path, "POST", decide("Corregir", 9, "Cabecera confirmada"))
+        self.request(A, 200, path, "POST", send(10))
+
+    def transfer(self):
+        owner = self.users[OTRO]
+        created = self.request(A, 201, ROUTE, "POST", operation(self.draft, responsableId=owner))
+        route = ROUTE + "/" + created["requerimientoId"]
+        path = route + "/acciones"
+        self.request(A, 200, route + "/lineas", "PUT", save(1, PAPER))
+        self.request(A, 200, path, "POST", send(2))
+
+        def move(version, department):
+            updated = self.request(ADMIN, 200, f"{USERS}/{owner}", "PUT", {
+                "nombre": "Responsable", "departamentoId": department, "revisionEsperada": version})
+            return updated["revision"]
+
+        moved = move(2, 12)
+        for action in ("Observar", "Rechazar"):
+            payload = decide(action, 3, "Verificar adscripción")
+            error = self.request(DIRECTOR, 422, path, "POST", payload)
+            self.assertIn("responsableId", error["errors"])
+            self.request(DIRECTOR, 404, path + "/" + payload["referenciaOperacion"])
+        self.assertEqual(len(self.request(A, 200, route + "/cronologia")), 3)
+        restored = move(moved, 11)
+        self.request(DIRECTOR, 200, path, "POST", decide("Observar", 3, "Actualizar responsable"))
+        move(restored, 12)
+        self.request(A, 422, path, "POST", decide("Corregir", 4, "Respuesta"))
+        self.request(A, 200, route + "/cabecera", "PUT", operation(self.draft, revisionEsperada=4))
+        self.request(A, 200, path, "POST", decide("Corregir", 5))
+
+    def reservation(self, db):
+        route = self.enviar()
+        path = route + "/acciones"
+        self.request(DIRECTOR, 200, path, "POST", decide("AprobarArea", 3))
+        # Simular una reserva anterior a la integración de presupuesto en una base desechable.
+        db.sql(CONTEXT + f"""SELECT pacc.reservar_presupuesto(
+            101,{self.draft['ejercicioId']},'DOP',11,{self.draft['proyectoId']},{self.draft['fuenteId']},
+            '{route.rsplit('/', 1)[1]}',4,20.03,'reserva-anterior','presupuesto')""")
+        before = balances(db)
+        for action in ("Observar", "Rechazar"):
+            error = self.request(PRESUPUESTO, 409, path, "POST", decide(action, 4, "Revisar saldo"))
+            self.assertEqual(error["code"], "RESERVA_EXISTENTE")
+        self.assertEqual(len(self.request(A, 200, route + "/cronologia")), 4)
+        self.assertEqual(before, balances(db))
 
     def race(self):
         route = self.enviar()
