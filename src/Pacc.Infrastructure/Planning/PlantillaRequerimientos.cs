@@ -24,7 +24,7 @@ internal sealed class PlantillaRequerimientos
         try
         {
             var entrada = carga.Formato == "csv" ? Plantilla.Csv(carga.Archivo)
-                : Plantilla.Excel(carga.Archivo, "Lineas", Campos, [1], celdas);
+                : Plantilla.Excel(carga.Archivo, "Lineas", Campos, [1], celdas, [4, 5, 6, 7, 8]);
             using var lector = entrada.GetEnumerator();
             if (!lector.MoveNext() || lector.Current.Item1 != 1 || !lector.Current.Item2.SequenceEqual(Campos))
                 throw Error("CABECERA_INVALIDA");

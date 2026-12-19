@@ -17,7 +17,7 @@ GRANT SELECT ON pacc.importacion_lineas TO pacc_app;
 
 -- Prevalidar sin crear una revisión provisional ni retener los datos del archivo.
 CREATE FUNCTION pacc.prevalidar_importacion(institucion bigint, departamento bigint, objetivo text, esperada bigint)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
     cabecera pacc.requerimiento;
     anterior pacc.revision_requerimiento;
@@ -41,6 +41,8 @@ BEGIN
     PERFORM pacc.exigir_periodo_abierto(institucion,cabecera.ejercicio_id,cabecera.periodo_id);
     PERFORM pacc.validar_referencias_captura(institucion,cabecera.ejercicio_id,departamento,
         anterior.proyecto_id,anterior.fuente_id,anterior.area_id,anterior.responsable_id);
+    -- La edición que bloqueaba la cabecera puede haber confirmado esta revisión durante la espera.
+    RETURN anterior.numero_lineas;
 END $$;
 REVOKE ALL ON FUNCTION pacc.prevalidar_importacion(bigint,bigint,text,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION pacc.prevalidar_importacion(bigint,bigint,text,bigint) TO pacc_app;

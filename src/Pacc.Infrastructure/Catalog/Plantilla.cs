@@ -3,6 +3,9 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using ClosedXML.Excel;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using Microsoft.VisualBasic.FileIO;
 using Pacc.Application.Catalog.Commands;
 using Pacc.Application.Catalog.Contracts;
@@ -67,8 +70,33 @@ public static class Plantilla
         }
     }
 
+    // La conversión de un valor decimal a double puede alterar los centavos o redondear a cero.
+    // Tomar el literal del XML original antes de validar escala y rango, como se hace en CSV.
+    private static Dictionary<string, string> NumerosOriginales(byte[] datos, string hoja)
+    {
+        using var archivo = new MemoryStream(datos, writable: false);
+        using var libro = SpreadsheetDocument.Open(archivo, false);
+        var principal = libro.WorkbookPart!;
+        var registro = principal.Workbook.Sheets!.Elements<Sheet>().Single(s => s.Name?.Value == hoja);
+        using var lector = OpenXmlReader.Create(principal.GetPartById(registro.Id!.Value!));
+        var numeros = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        while (lector.Read())
+        {
+            if (!lector.IsStartElement || lector.ElementType != typeof(Cell))
+                continue;
+            var celda = (Cell)lector.LoadCurrentElement()!;
+            if (celda.DataType != null && celda.DataType.Value != CellValues.Number ||
+                celda.CellReference?.Value is not string direccion || celda.CellValue?.InnerText is not string numero)
+                continue;
+            if (numeros.Count >= 50_010)
+                throw Error("LIMITE_FILAS");
+            numeros.Add(direccion, numero);
+        }
+        return numeros;
+    }
+
     internal static IEnumerable<(int, string[])> Excel(byte[] datos, string nombreHoja, string[] campos,
-        int[] codigos, List<ErrorCatalogo>? errores = null)
+        int[] codigos, List<ErrorCatalogo>? errores = null, int[]? decimales = null)
     {
         using var stream = new MemoryStream(datos);
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, true))
@@ -87,6 +115,7 @@ public static class Plantilla
         int ancho = campos.Length - (corta ? 1 : 0);
         if (hoja.LastColumnUsed()?.ColumnNumber() > ancho)
             throw Error("CABECERA_INVALIDA");
+        var numeros = decimales == null ? null : NumerosOriginales(datos, hoja.Name);
         foreach (var row in hoja.RowsUsed())
         {
             int fila = row.RowNumber();
@@ -102,7 +131,14 @@ public static class Plantilla
                 string? error = cell.HasFormula ? "FORMULA_NO_PERMITIDA"
                     : cell.DataType == XLDataType.Error ? "CELDA_ERROR"
                     : fila > 1 && codigos.Contains(i) && cell.DataType != XLDataType.Text ? "CODIGO_REQUIERE_TEXTO" : null;
-                valores[i] = cell.HasFormula ? "=" + cell.FormulaA1 : cell.Value.ToString(CultureInfo.InvariantCulture);
+                if (fila > 1 && error == null && decimales?.Contains(i) == true && cell.DataType == XLDataType.Number)
+                {
+                    if (!numeros!.TryGetValue(cell.Address.ToStringRelative(), out var numero))
+                        error = "DECIMAL_REQUIERE_TEXTO";
+                    valores[i] = numero ?? "";
+                }
+                else
+                    valores[i] = cell.HasFormula ? "=" + cell.FormulaA1 : cell.Value.ToString(CultureInfo.InvariantCulture);
                 if (error != null)
                 {
                     if (errores == null || fila == 1 || i == 0)
