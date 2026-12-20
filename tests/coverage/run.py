@@ -17,6 +17,17 @@ LOCAL = Path(".local")
 DLL = "src/Pacc.Api/bin/Debug/net10.0/Pacc.*.dll"
 
 
+def isolate_environment(env):
+    # Las pruebas inyectan sus propios destinos después de limpiar la configuración heredada.
+    sections = {"CONNECTIONSTRINGS", "AVISOS", "OIDC", "OBJETOS", "KESTREL", "REPORTES", "PLANES",
+                "PACCLOCALPASSWORD", "PACCCONTRACTKEY", "S3_A", "S3_B", "PACC_ACTUALIZAR_MUESTRA"}
+    for key in list(env):
+        name = key.upper().removeprefix("ASPNETCORE_").removeprefix("DOTNET_")
+        section = name.replace("__", ":").split(":", 1)[0]
+        if section in sections or "CONNSTR_" in name or name.startswith("COMPOSE_"):
+            del env[key]
+
+
 def test(name):
     section = {"contract": "Contract", "layers": "Architecture"}.get(name, "Integration")
     file = f"tests/Pacc.{section}Tests/test_{name}.py"
@@ -29,6 +40,7 @@ def test(name):
 def group(name):
     if Path.cwd().parent != ROOT / LOCAL or (Path.cwd() / ".git").exists():
         raise RuntimeError("La cobertura se ejecuta desde una copia temporal")
+    os.environ["PACC_MUESTRAS_EXPORTACION"] = str(Path.cwd() / LOCAL / "muestras-exportacion")
     if name == "local":
         import servicios
         servicios.run()
@@ -54,7 +66,6 @@ def collect(args):
     paths = [str(Path(p).resolve()) for p in os.getenv("PYTHONPATH", "").split(os.pathsep) if p]
     os.environ.update(PYTHONPATH=os.pathsep.join([*paths, str(ROOT / LOCAL / "python")]),
                       NO_PROXY="127.0.0.1,localhost", PYTHONIOENCODING="utf-8")
-    os.environ["PACC_MUESTRAS_EXPORTACION"] = str(target / LOCAL / "muestras-exportacion")
     os.chdir(target)
     subprocess.run([sys.executable, "infra/dev.py", "init"], check=True)
     subprocess.run(["dotnet", "build", "Pacc.sln", "-m:1"], check=True)
@@ -81,6 +92,7 @@ if __name__ == "__main__":
     parser.add_argument("--smoke", action="store_true", help="Solo arquitectura, contrato y servicios locales")
     parser.add_argument("--group", choices=GROUPS | SMOKE, help=argparse.SUPPRESS)
     options = parser.parse_args()
+    isolate_environment(os.environ)
     if options.group:
         group(options.group)
     else:
