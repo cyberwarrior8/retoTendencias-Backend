@@ -1,0 +1,345 @@
+{
+  "commit": "89a059834c902e14cce741f379b85c155a548d05",
+  "smoke": false,
+  "passed": 57,
+  "tests": {
+    "operacional": {
+      "group": "operacional",
+      "passed": 1
+    },
+    "exportaciones": {
+      "group": "reportes",
+      "passed": 1
+    },
+    "indicadores": {
+      "group": "reportes",
+      "passed": 1
+    },
+    "imagen_minio": {
+      "group": "reportes",
+      "passed": 5
+    },
+    "documentos": {
+      "group": "reportes",
+      "passed": 1
+    },
+    "auditoria": {
+      "group": "reportes",
+      "passed": 1
+    },
+    "parciales": {
+      "group": "reportes",
+      "passed": 1
+    },
+    "publicacion": {
+      "group": "reportes",
+      "passed": 2
+    },
+    "qa_presupuesto": {
+      "group": "reportes",
+      "passed": 1
+    },
+    "contract": {
+      "group": "reportes",
+      "passed": 10
+    },
+    "instituciones": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "usuarios": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "organizacion": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "permisos": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "controls": {
+      "group": "identidad",
+      "passed": 3
+    },
+    "oidc": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "periodos": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "presupuesto": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "catalogo": {
+      "group": "identidad",
+      "passed": 1
+    },
+    "cabeceras": {
+      "group": "edicion",
+      "passed": 1
+    },
+    "lineas": {
+      "group": "edicion",
+      "passed": 1
+    },
+    "importaciones": {
+      "group": "edicion",
+      "passed": 1
+    },
+    "envio": {
+      "group": "edicion",
+      "passed": 1
+    },
+    "envio_techos": {
+      "group": "edicion",
+      "passed": 1
+    },
+    "aprobacion_presupuesto": {
+      "group": "aprobacion",
+      "passed": 1
+    },
+    "area": {
+      "group": "aprobacion",
+      "passed": 1
+    },
+    "qa_aprobacion": {
+      "group": "aprobacion",
+      "passed": 1
+    },
+    "resoluciones": {
+      "group": "aprobacion",
+      "passed": 1
+    },
+    "avisos": {
+      "group": "plan",
+      "passed": 1
+    },
+    "consolidacion": {
+      "group": "plan",
+      "passed": 1
+    },
+    "dgcp": {
+      "group": "plan",
+      "passed": 2
+    },
+    "versiones": {
+      "group": "plan",
+      "passed": 1
+    },
+    "ordenes": {
+      "group": "compras",
+      "passed": 1
+    },
+    "procesos": {
+      "group": "compras",
+      "passed": 1
+    },
+    "solicitudes": {
+      "group": "compras",
+      "passed": 1
+    },
+    "local": {
+      "group": "local",
+      "passed": 4
+    },
+    "layers": {
+      "group": "arquitectura",
+      "passed": 1
+    }
+  },
+  "sha256_cobertura": {
+    "operacional": "e6275018e978b65fbf9e7b99d221c584db326e8022f376cb19ea99ca19b5edaf",
+    "reportes": "85a92e0dcb6f0a45846a4558bbee1925f5066d606ff28864ed28f25d4d1d5f46",
+    "identidad": "5e89cb10a4a139cb71ad5cfa1a89f04ba2d9e4b87df365a2c813811db9ddd4c9",
+    "edicion": "df29557d5b951fc6604af9ec0e21a35142f2c197fb93599bd1143c7722600994",
+    "aprobacion": "31f75ef1c4bd2b80879501488fb096c2bf7191121bf15f94835ad145157235b3",
+    "plan": "d0ca9b8fc8bf319ecac510983e1eead0ecb5b96f2b8dc98b07687663da73a11f",
+    "compras": "a2366a15f3b7aa6e651ecd2970dfa548f761c106b5f822caea48c01d31283dee",
+    "local": "9368aa59742d4968a2d4e3cfe9a3b4e156c9ac98ba87f2c76137445bb68972e2",
+    "final": "2e9b00c56d07b6aaac4d0ab495556abfa0939165185b9893ee5fdf6d0451d450"
+  },
+  "unidad_lineas": "clase",
+  "cobertura": {
+    "total": {
+      "hits": 6227,
+      "lines": 6739,
+      "percent": 92.4024
+    },
+    "Pacc.Api": {
+      "hits": 1399,
+      "lines": 1667,
+      "percent": 83.9232
+    },
+    "Pacc.Application": {
+      "hits": 1522,
+      "lines": 1628,
+      "percent": 93.4889
+    },
+    "Pacc.Infrastructure": {
+      "hits": 3306,
+      "lines": 3444,
+      "percent": 95.993
+    },
+    "surfaces": {
+      "Aprobaciones": {
+        "hits": 289,
+        "lines": 301,
+        "percent": 96.0133
+      },
+      "Auditoría": {
+        "hits": 105,
+        "lines": 106,
+        "percent": 99.0566
+      },
+      "Avisos": {
+        "hits": 168,
+        "lines": 183,
+        "percent": 91.8033
+      },
+      "Catálogo": {
+        "hits": 500,
+        "lines": 529,
+        "percent": 94.518
+      },
+      "Compras": {
+        "hits": 425,
+        "lines": 435,
+        "percent": 97.7011
+      },
+      "DGCP": {
+        "hits": 311,
+        "lines": 320,
+        "percent": 97.1875
+      },
+      "Expedientes": {
+        "hits": 398,
+        "lines": 427,
+        "percent": 93.2084
+      },
+      "Generador OpenAPI": {
+        "hits": 136,
+        "lines": 389,
+        "percent": 34.9614
+      },
+      "Identidad y organización": {
+        "hits": 845,
+        "lines": 911,
+        "percent": 92.7552
+      },
+      "Inicio, contrato y servicios comunes": {
+        "hits": 543,
+        "lines": 554,
+        "percent": 98.0144
+      },
+      "Planificación": {
+        "hits": 1549,
+        "lines": 1596,
+        "percent": 97.0551
+      },
+      "Presupuesto": {
+        "hits": 341,
+        "lines": 350,
+        "percent": 97.4286
+      },
+      "Reportes y exportación": {
+        "hits": 617,
+        "lines": 638,
+        "percent": 96.7085
+      }
+    }
+  },
+  "deduplicated": {
+    "total": {
+      "hits": 6161,
+      "lines": 6668,
+      "percent": 92.3965
+    },
+    "Pacc.Api": {
+      "hits": 1383,
+      "lines": 1647,
+      "percent": 83.9709
+    },
+    "Pacc.Application": {
+      "hits": 1508,
+      "lines": 1614,
+      "percent": 93.4325
+    },
+    "Pacc.Infrastructure": {
+      "hits": 3270,
+      "lines": 3407,
+      "percent": 95.9789
+    },
+    "surfaces": {
+      "Aprobaciones": {
+        "hits": 288,
+        "lines": 300,
+        "percent": 96.0
+      },
+      "Auditoría": {
+        "hits": 105,
+        "lines": 106,
+        "percent": 99.0566
+      },
+      "Avisos": {
+        "hits": 164,
+        "lines": 179,
+        "percent": 91.6201
+      },
+      "Catálogo": {
+        "hits": 491,
+        "lines": 519,
+        "percent": 94.605
+      },
+      "Compras": {
+        "hits": 425,
+        "lines": 435,
+        "percent": 97.7011
+      },
+      "DGCP": {
+        "hits": 310,
+        "lines": 319,
+        "percent": 97.1787
+      },
+      "Expedientes": {
+        "hits": 397,
+        "lines": 426,
+        "percent": 93.1925
+      },
+      "Generador OpenAPI": {
+        "hits": 136,
+        "lines": 385,
+        "percent": 35.3247
+      },
+      "Identidad y organización": {
+        "hits": 836,
+        "lines": 902,
+        "percent": 92.6829
+      },
+      "Inicio, contrato y servicios comunes": {
+        "hits": 538,
+        "lines": 549,
+        "percent": 97.9964
+      },
+      "Planificación": {
+        "hits": 1531,
+        "lines": 1578,
+        "percent": 97.0215
+      },
+      "Presupuesto": {
+        "hits": 341,
+        "lines": 350,
+        "percent": 97.4286
+      },
+      "Reportes y exportación": {
+        "hits": 599,
+        "lines": 620,
+        "percent": 96.6129
+      }
+    }
+  }
+}
