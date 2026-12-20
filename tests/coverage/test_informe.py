@@ -40,20 +40,42 @@ class Informe(unittest.TestCase):
         self.xml("b", "01111")
         self.xml("final", "11111")
 
-    def xml(self, group, hits, first=1):
+    def xml(self, group, hits, first=1, class_hits=None):
         path = self.folder.parent / "src" / "Pacc.Application" / "Audit" / "Evento.cs"
         lines = "".join(f'<line number="{n}" hits="{h}"/>' for n, h in enumerate(hits, first))
+        duplicate = summary = ""
+        if class_hits is not None:
+            duplicate = '<method name="Otro" signature="()"><lines><line number="1" hits="0"/></lines></method>'
+            rows = "".join(f'<line number="{n}" hits="{h}"/>' for n, h in enumerate(class_hits, first))
+            summary = f"<lines>{rows}</lines>"
         (self.folder / f"{group}.xml").write_text(f"""
 <coverage lines-covered="{hits.count('1')}" lines-valid="{len(hits)}">
 <packages><package name="Pacc.Application"><classes><class name="Evento" filename={quoteattr(str(path))}>
-<methods><method name="Leer" signature="()"><lines>{lines}</lines></method></methods>
+<methods><method name="Leer" signature="()"><lines>{lines}</lines></method>{duplicate}</methods>{summary}
 </class></classes></package></packages></coverage>""", encoding="utf-8")
 
     def test_union(self):
         summarize(self.folder, "test", GROUPS, False)
         result = json.loads((self.folder / "resumen.json").read_text(encoding="utf-8"))
         self.assertEqual(result["passed"], 3)
+        self.assertEqual(result["unidad_lineas"], "metodo")
         self.assertEqual(result["cobertura"]["surfaces"]["Auditoría"], {"hits": 5, "lines": 5, "percent": 100})
+
+    def test_clase_con_linea_compartida(self):
+        for group, hits in [("a", "11000"), ("b", "01111"), ("final", "11111")]:
+            self.xml(group, hits, class_hits=hits)
+        summarize(self.folder, "test", GROUPS, False)
+        result = json.loads((self.folder / "resumen.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["unidad_lineas"], "clase")
+        self.assertEqual(result["cobertura"]["total"], {"hits": 5, "lines": 5, "percent": 100})
+        self.xml("a", "11000", class_hits="01100")
+        with self.assertRaisesRegex(ValueError, "Conteos incongruentes"):
+            summarize(self.folder, "test", GROUPS, False)
+
+    def test_no_mezcla_unidades_de_conteo(self):
+        self.xml("b", "01111", class_hits="01111")
+        with self.assertRaisesRegex(ValueError, "unidad de conteo"):
+            summarize(self.folder, "test", GROUPS, False)
 
     def test_limite_estricto_y_muestra(self):
         self.xml("b", "01110")

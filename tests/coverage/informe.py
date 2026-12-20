@@ -24,21 +24,35 @@ SMOKE = {"contrato": "contract", "local": "local"}
 
 def read_lines(file, src):
     report = ElementTree.parse(file).getroot()
-    lines = {}
+    methods = {}
+    classes = {}
+    projected = {}
     for pkg in report.findall("packages/package"):
         for cls in pkg.findall("classes/class"):
             path = Path(cls.attrib["filename"]).relative_to(src).as_posix()
+            scope = (pkg.attrib["name"], path, cls.attrib["name"])
             for method in cls.findall("methods/method"):
-                key = (pkg.attrib["name"], path, cls.attrib["name"], method.attrib["name"], method.attrib["signature"])
+                key = (*scope, method.attrib["name"], method.attrib["signature"])
                 for line in method.findall("lines/line"):
-                    entry = (*key, int(line.attrib["number"]))
-                    if entry in lines:
+                    number = int(line.attrib["number"])
+                    entry = (*key, number)
+                    if entry in methods:
                         raise ValueError(f"Línea repetida en {file}")
-                    lines[entry] = int(line.attrib["hits"]) > 0
-    if (not lines or len(lines) != int(report.attrib["lines-valid"])
-            or sum(lines.values()) != int(report.attrib["lines-covered"])):
-        raise ValueError(f"Conteos incongruentes en {file}")
-    return lines
+                    hit = methods[entry] = int(line.attrib["hits"]) > 0
+                    row = (*scope, number)
+                    projected[row] = projected.get(row, False) or hit
+            for line in cls.findall("lines/line"):
+                row = (*scope, int(line.attrib["number"]))
+                if row in classes:
+                    raise ValueError(f"Línea de clase repetida en {file}")
+                classes[row] = int(line.attrib["hits"]) > 0
+    total = int(report.attrib["lines-valid"]), int(report.attrib["lines-covered"])
+    if methods and (len(methods), sum(methods.values())) == total:
+        return "metodo", methods
+    # Las versiones recientes publican en la raíz la unión de los métodos por clase.
+    if classes and classes == projected and (len(classes), sum(classes.values())) == total:
+        return "clase", classes
+    raise ValueError(f"Conteos incongruentes en {file}")
 
 
 def measure(lines, group):
@@ -78,9 +92,13 @@ def summarize(folder, ref, groups, smoke):
     src = (folder.parent / "src").resolve()
     union = {}
     hashes = {}
+    unit = None
     for name in [*groups, "final"]:
         file = folder / f"{name}.xml"
-        current = read_lines(file, src)
+        layout, current = read_lines(file, src)
+        if unit is not None and unit != layout:
+            raise ValueError(f"Cambió la unidad de conteo de líneas en {file}")
+        unit = layout
         hashes[name] = hashlib.sha256(file.read_bytes()).hexdigest()
         if union and union.keys() != current.keys():
             raise ValueError(f"Cambió el conjunto de líneas en {file}")
@@ -94,10 +112,11 @@ def summarize(folder, ref, groups, smoke):
     for key, hit in union.items():
         point = (key[0], key[1], key[-1])
         physical[point] = hit or physical.get(point, False)
-    if ref == REFERENCE and (len(union), len(physical)) != (8688, 6668):
+    if ref == REFERENCE and unit == "metodo" and (len(union), len(physical)) != (8688, 6668):
         raise ValueError("El conjunto de líneas no coincide con la referencia cb16f32")
     results = {"commit": ref, "smoke": smoke, "passed": sum(case["passed"] for case in tests.values()),
-               "tests": tests, "sha256_cobertura": hashes, "cobertura": metrics(union), "deduplicated": metrics(physical)}
+               "tests": tests, "sha256_cobertura": hashes, "unidad_lineas": unit,
+               "cobertura": metrics(union), "deduplicated": metrics(physical)}
     (folder / "resumen.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("Pruebas aprobadas", results["passed"], "Cobertura", results["cobertura"]["total"])
     if not smoke and 5 * sum(union.values()) <= 4 * len(union):
