@@ -6,9 +6,23 @@ import unittest
 from xml.sax.saxutils import quoteattr
 
 from informe import passed, summarize
+from run import isolate_environment
 
 OK = "Ran 1 test in 0.01s\n\nOK\n"
 GROUPS = {"a": "uno", "b": "dos"}
+
+
+class Environment(unittest.TestCase):
+    def test_destinos_y_muestra_aislados(self):
+        keep = {"PATH": "python", "DOTNET_ROOT": "sdk", "PACC_BROWSER": "msedge",
+                "PACC_MINIO_TEST_IMAGE": "local", "PYTHONPATH": "libs"}
+        inherited = ["ConnectionStrings__Pacc", "SQLCONNSTR_Pacc", "CUSTOMCONNSTR_Pacc",
+                     "ASPNETCORE_ConnectionStrings:Pacc", "DotNet_Avisos__Instituciones__0",
+                     "AVISOS:Puerto", "Oidc__Issuer", "Objetos__Endpoint", "Kestrel__Endpoints__Api__Url",
+                     "PACC_ACTUALIZAR_MUESTRA", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE"]
+        env = keep | dict.fromkeys(inherited, "1")
+        isolate_environment(env)
+        self.assertEqual(env, keep)
 
 
 class Informe(unittest.TestCase):
