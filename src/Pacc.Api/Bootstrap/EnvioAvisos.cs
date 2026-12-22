@@ -17,7 +17,7 @@ internal static class ConfigurarAvisos
         var instituciones = config.GetSection("Instituciones").Get<long[]>() ?? [];
         if (instituciones.Length == 0)
             return;
-        var puerto = config.GetValue("Puerto", 11025);
+        var puerto = config.GetValue("Puerto", CorreoLocal.PuertoPredeterminado);
         if (puerto is < 1 or > 65535 || instituciones.Any(id => id <= 0))
             throw new InvalidOperationException("Revise el puerto y las instituciones del simulador SMTP.");
         builder.Services.AddSingleton<IEntregas, Avisos>();
