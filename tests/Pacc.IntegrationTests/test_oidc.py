@@ -139,6 +139,11 @@ class Oidc(unittest.TestCase):
                         status, _, data = get(base, SESSION + "?tenantId=999&rol=administrador", token, entry)
                         self.assertEqual(status, 200)
                         self.assertEqual(data, members["miembros"][index])
+                    # El nombre de B coincide con el código que identifica a A al entrar por su nombre completo.
+                    db.sql("UPDATE pacc.institucion SET nombre='A' WHERE tenant_id=202")
+                    self.assertEqual(db.sql("SELECT pacc.codigo_acceso('Institución A')"), "A")
+                    self.assertEqual(get(base, SESSION, token, "institucion.A")[0], 200)
+                    self.assertEqual(get(base, SESSION, token, "institucion.B")[0], 403)
                     self.assertEqual(get(wrong, SESSION, token)[0], 401)
                     self.assertEqual(get(base, SESSION, result["id_token"])[0], 401)
                     members["miembros"][0]["permisos"].remove("sesion.consultar")

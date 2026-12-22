@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using Pacc.Gateway;
 using Yarp.ReverseProxy.Forwarder;
 
@@ -40,8 +41,19 @@ app.MapGet("/health/ready", async (HttpContext context, HttpMessageInvoker clien
         }, statusCode: 503, contentType: "application/problem+json");
 });
 if (app.Environment.IsDevelopment())
-    app.MapGet("/openapi/v1.json", () => Results.File(
-        Path.Combine(AppContext.BaseDirectory, "openapi.v1.json"), "application/json"));
+{
+    // El host de compatibilidad también expone ejemplos y admite sesiones sin selección.
+    var contract = JsonNode.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "openapi.v1.json")))!;
+    var paths = contract["paths"]!.AsObject();
+    paths.Remove("/api/v1/ejemplos/requerimientos/{id}");
+    contract["components"]!["securitySchemes"]!.AsObject().Remove("ContratoLocal");
+    var parameters = paths["/api/v1/sesion"]!["get"]!["parameters"]!.AsArray();
+    var entry = parameters.Single(p => (string?)p?["name"] == "X-Pacc-Entrada")!;
+    entry["required"] = true;
+    entry["description"] = "Selección del portal, plataforma o institucion.<código>.";
+    var json = contract.ToJsonString();
+    app.MapGet("/openapi/v1.json", () => Results.Text(json, "application/json"));
+}
 
 foreach (var service in backends)
 {

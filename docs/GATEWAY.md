@@ -22,7 +22,11 @@ La instalación de ensayo comparte PostgreSQL y los adaptadores de persistencia.
 3. La SPA vuelve a consultar al enviar. Keycloak recibe el usuario como sugerencia de inicio, conserva la contraseña y gestiona el segundo factor cuando proceda. En la entrada de plataforma se omite la consulta y se solicita una cuenta de plataforma.
 4. El portal envía `X-Pacc-Entrada` en `GET /api/v1/sesion`. El valor es `institucion.A` para el ejemplo o `plataforma` para el registro global. El servicio de identidad publicado por el gateway rechaza con 403 la ausencia de selección y los cruces entre cuentas y entradas. El encabezado limita el acceso. La identidad y los permisos surgen de la sesión verificada. El host de compatibilidad sin gateway admite clientes antiguos sin encabezado.
 
+El documento de desarrollo en `/openapi/v1.json` del gateway exige `X-Pacc-Entrada` y excluye la ruta de ejemplo del host de compatibilidad. Si el nombre de una institución coincide con la sigla de otra, la consulta ambigua no permite continuar. Una vez identificado un nombre completo único, la sesión coteja el código resuelto con la institución activa del usuario.
+
 ## Entorno local y recuperación
+
+El arranque admite los ajustes locales `Planes__PublicacionInterna` para Planning y `Avisos__Puerto` y `Reportes__Fuente` para Reporting. Los cambios requieren reiniciar los servicios.
 
 Desde la raíz con las dependencias del [arranque local](../README.md), ejecute `python infra/dev.py up`. Se aplican las migraciones pendientes y se reservan puertos internos de loopback. [El supervisor](../infra/services.py) genera claves efímeras, limita las variables por servicio y vuelve a iniciar los procesos detenidos en el mismo puerto. Solo Purchasing recibe la configuración de objetos y solo Identity la credencial de gestión de usuarios. Para los adjuntos se requiere el [aprovisionamiento de MinIO](INF-02-01.md).
 

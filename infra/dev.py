@@ -187,6 +187,11 @@ def service_config(values):
         "Oidc__UsersSecret": values["OIDC_USERS"], "Oidc__Origin": "http://localhost:5173",
         "Oidc__MembershipsPath": str(ROOT / "tests/Fixtures/membresias.json"),
     }
+    # Conservar los ajustes públicos del arranque local sin heredar el entorno completo.
+    overrides = {key.lower(): value for key, value in os.environ.items()}
+    for key in ("Planes__PublicacionInterna", "Avisos__Puerto", "Reportes__Fuente"):
+        if key.lower() in overrides:
+            config[key] = overrides[key.lower()]
     storage = LOCAL / "objetos.env"
     if storage.is_file():
         config.update(dict(row.split("=", 1) for row in storage.read_text().splitlines() if row))
