@@ -14,6 +14,24 @@ ALLOWED = {
 
 
 class Layers(unittest.TestCase):
+    def test_gateway_and_services(self):
+        gateway = ET.parse(SRC / "Pacc.Gateway/Pacc.Gateway.csproj")
+        self.assertFalse(gateway.findall(".//ProjectReference"))
+        projects = list((SRC / "Services").glob("Pacc.*/*.csproj"))
+        self.assertEqual({p.stem for p in projects},
+                         {"Pacc.Identity", "Pacc.Planning", "Pacc.Purchasing", "Pacc.Reporting"})
+        owners = {}
+        for path in projects:
+            project = ET.parse(path)
+            self.assertFalse(project.findall(".//ProjectReference"))
+            for item in project.iter("Compile"):
+                file = Path(item.attrib["Include"]).name
+                if file.endswith("Endpoints.cs"):
+                    self.assertNotIn(file, owners)
+                    owners[file] = path.stem
+        endpoints = {p.name for p in (SRC / "Pacc.Api/Endpoints").glob("*Endpoints.cs")}
+        self.assertEqual(set(owners), endpoints - {"ContractEndpoints.cs"})
+
     def test_project_references(self):
         for layer, dependencies in ALLOWED.items():
             with self.subTest(layer=layer):

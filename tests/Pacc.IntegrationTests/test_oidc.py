@@ -131,14 +131,19 @@ class Oidc(unittest.TestCase):
                                              ("planificador-a", "USER_A", 0)):
                         result = sign_in(browser, issuer, user, passwords[key])
                         token = result["access_token"]
-                        status, _, data = get(base, SESSION + "?tenantId=999&rol=administrador", token)
+                        entry = "institucion.B" if key == "USER_B" else "institucion.A"
+                        if os.getenv("PACC_GATEWAY") == "1":
+                            self.assertEqual(get(base, SESSION, token)[0], 403)
+                            self.assertEqual(get(base, SESSION, token, "plataforma")[0], 403)
+                            self.assertEqual(get(base, SESSION, token, "institucion.AUSENTE")[0], 403)
+                        status, _, data = get(base, SESSION + "?tenantId=999&rol=administrador", token, entry)
                         self.assertEqual(status, 200)
                         self.assertEqual(data, members["miembros"][index])
                     self.assertEqual(get(wrong, SESSION, token)[0], 401)
                     self.assertEqual(get(base, SESSION, result["id_token"])[0], 401)
                     members["miembros"][0]["permisos"].remove("sesion.consultar")
                     grants.write_text(json.dumps(members))
-                    status, _, data = get(base, SESSION, token)
+                    status, _, data = get(base, SESSION, token, entry)
                     self.assertEqual(status, 403)
                     self.assertEqual(data["code"], "PERMISO_INSUFICIENTE")
                     self.assertFalse(token in json.dumps(data))

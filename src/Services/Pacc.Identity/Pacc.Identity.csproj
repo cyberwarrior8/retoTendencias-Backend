@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <Import Project="../Service.props" />
+  <ItemGroup>
+    <Compile Include="$(ApiRoot)/Endpoints/InstitucionEndpoints.cs" Link="Endpoints/InstitucionEndpoints.cs" />
+    <Compile Include="$(ApiRoot)/Endpoints/UsuarioEndpoints.cs" Link="Endpoints/UsuarioEndpoints.cs" />
+    <Compile Include="$(ApiRoot)/Endpoints/OrganizacionEndpoints.cs" Link="Endpoints/OrganizacionEndpoints.cs" />
+  </ItemGroup>
+</Project>

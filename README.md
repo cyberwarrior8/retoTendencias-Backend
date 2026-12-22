@@ -1,5 +1,7 @@
 # PACC · retoTendencias-Backend
 
+El [API Gateway y los cuatro microservicios](docs/GATEWAY.md) atienden al portal. Se conservan la URL pública, el proveedor OIDC, el contexto por institución y las transacciones de negocio. El directorio de acceso requiere la migración 039.
+
 La [matriz de roles y permisos](docs/BE-01-04.md) describe la delegación, el alcance por departamento o institución y cómo comprobar la revocación con una sesión abierta.
 
 La [guía de administración institucional](docs/BE-01-02.md) explica el alta, el ejercicio, la baja y la recuperación. El arranque local aplica las migraciones y prepara las instituciones sintéticas en la base de Compose. Una copia gestionada manualmente debe mantener su propio ciclo de migraciones.
@@ -15,7 +17,7 @@ python infra/dev.py verify
 python infra/dev.py up
 ```
 
-`verify` compila la solución, inicia los cuatro servicios, prueba la API, detiene y recupera el Mailpit de este proyecto y comprueba cinco veces la disponibilidad. Deja los contenedores activos y termina su proceso de API. Ejecútelo con el puerto 15080 libre y sin otras pruebas de correo en curso. `up` también funciona directamente desde un clon nuevo y mantiene la API en primer plano. Espere el mensaje `{'status': 'ready'}`.
+`verify` compila la solución, inicia la infraestructura, el gateway y cuatro procesos de negocio, prueba la API, detiene y recupera el Mailpit de este proyecto y comprueba cinco veces la disponibilidad. Deja los contenedores activos y termina su proceso de API. Ejecútelo con el puerto 15080 libre y sin otras pruebas de correo en curso. `up` también funciona directamente desde un clon nuevo y mantiene la API en primer plano. Espere el mensaje `{'status': 'ready'}`.
 
 En otra terminal ejecute `python infra/dev.py check` para repetir el muestreo o `python infra/dev.py ps` para ver los contenedores. Detenga la API con Ctrl+C y ejecute `python infra/dev.py down` para retirar los contenedores conservando los volúmenes de PostgreSQL, Keycloak y MinIO.
 
@@ -56,6 +58,6 @@ Esto conserva las claves antiguas en la carpeta privada y deja intactos los vol�
 
 - `src/Pacc.SharedKernel` contiene los tipos compartidos. `Pacc.Domain` agrupa las reglas por contexto.
 - `Pacc.Application` separa comandos, consultas, contratos y puertos. Los módulos consumen contratos públicos de otros contextos.
-- `Pacc.Infrastructure` aloja persistencia y adaptadores. `Pacc.Api/Bootstrap` registra las implementaciones para el único ejecutable HTTP.
+- `Pacc.Infrastructure` aloja persistencia y adaptadores. `Pacc.Api/Bootstrap` registra las implementaciones por servicio. Los proyectos en `src/Services` exponen sus propias rutas y `Pacc.Gateway` publica la entrada en 15080.
 - `tests` separa arquitectura, integración, contratos, unitarias y fixtures. [BE-01-01](docs/BE-01-01.md) publica el [contrato OpenAPI v1](contracts/openapi.v1.json) y una consulta de ensayo en desarrollo.
 - [Evidencia y límites de INF-01-01](docs/INF-01-01.md) incluye ESC-016 y las comprobaciones de revisión.

@@ -69,7 +69,7 @@ internal static class ContractExample
                 };
                 foreach (var operation in doc.Paths
                     .Where(pair => pair.Key.StartsWith("/api/v1/", StringComparison.Ordinal) &&
-                                   pair.Key != ContractEndpoints.Path)
+                                   pair.Key != ContractEndpoints.Path && pair.Key != Identidad.Consulta)
                     .SelectMany(pair => pair.Value.Operations!.Values))
                 {
                     operation.Security = [new OpenApiSecurityRequirement

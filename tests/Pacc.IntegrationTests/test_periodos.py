@@ -20,6 +20,9 @@ class Periodos(unittest.TestCase):
             "Authorization": "Bearer " + self.tokens[account],
             "Content-Type": "application/json"
         }, data=None if data is None else json.dumps(data).encode())
+        if path == "/api/v1/sesion" and os.getenv("PACC_GATEWAY") == "1":
+            code = "B" if account.endswith("-b") else "A"
+            req.add_header("X-Pacc-Entrada", "plataforma" if account == "plataforma" else "institucion." + code)
         try:
             response = dev.HTTP.open(req, timeout=10)
         except HTTPError as error:

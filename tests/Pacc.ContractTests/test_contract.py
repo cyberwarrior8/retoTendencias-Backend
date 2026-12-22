@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import sys
 import subprocess
 import time
 import unittest
@@ -33,8 +34,10 @@ def token(subject, *, audience="pacc-contrato", lifetime=120):
     return (body + b"." + encode(hmac.digest(KEY, body, hashlib.sha256))).decode()
 
 
-def get(base, path, bearer=None):
+def get(base, path, bearer=None, entry=None):
     req = Request(base + path)
+    if entry:
+        req.add_header("X-Pacc-Entrada", entry)
     if bearer:
         req.add_header("Authorization", "Bearer " + bearer)
     try:
@@ -51,13 +54,20 @@ def server(environment, overrides=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    if os.getenv("PACC_GATEWAY") == "1" and overrides is not None:
+        sys.path.insert(0, str(ROOT / "infra"))
+        from services import cluster
+        with cluster(base, overrides, environment):
+            yield base
+        return
     env = os.environ | {
         "DOTNET_ENVIRONMENT": environment, "ASPNETCORE_ENVIRONMENT": environment,
         "PaccLocalPassword": secrets.token_hex(24),
         "PaccContractKey": base64.b64encode(KEY).decode(),
         "Logging__LogLevel__Default": "Warning",
     } | (overrides or {})
-    with subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
+    build = "Release" if os.getenv("PACC_TEST_RELEASE") == "1" else "Debug"
+    with subprocess.Popen(["dotnet", f"src/Pacc.Api/bin/{build}/net10.0/Pacc.Api.dll",
                            "--urls", base], cwd=ROOT, env=env) as process:
         try:
             for _ in range(100):
@@ -108,6 +118,14 @@ class Contract(unittest.TestCase):
         fields = self.document["components"]["schemas"]["Documento"]["properties"]
         self.assertTrue({"version", "estadoCarga", "estadoObjeto", "descargable", "vigencia"}.issubset(fields))
         self.assertFalse({"versionObjeto", "carpetaObjetos", "clave"}.intersection(fields))
+
+    def test_directorio(self):
+        paths = self.document["paths"]
+        lookup = paths["/api/v1/acceso/institucion"]["post"]
+        self.assertFalse(lookup.get("security"))
+        self.assertEqual(set(lookup["responses"]), {"200", "400", "429", "503"})
+        headers = {p["name"] for p in paths["/api/v1/sesion"]["get"]["parameters"] if p["in"] == "header"}
+        self.assertIn("X-Pacc-Entrada", headers)
 
     def test_snapshot(self):
         self.assertEqual(self.document, json.loads(SNAPSHOT.read_text(encoding="utf-8")))
