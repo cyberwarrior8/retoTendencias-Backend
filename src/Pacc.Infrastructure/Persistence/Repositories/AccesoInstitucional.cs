@@ -14,10 +14,11 @@ public sealed class AccesoInstitucional(NpgsqlDataSource db, BaseInstitucional c
     public Task<bool> CoincideAsync(long tenantId, string codigo, CancellationToken ct) =>
         contexto.EjecutarAsync(tenantId, async (conn, tx, token) =>
         {
+            // La entrada ya contiene el código resuelto. Un nombre ajeno puede coincidir con esa sigla.
             await using var cmd = new NpgsqlCommand("""
                 SELECT EXISTS (SELECT FROM pacc.institucion i
                     JOIN pacc.contexto USING (tenant_id, dominio)
-                    WHERE i.tenant_id=$1 AND i.codigo=$2 AND i.codigo=pacc.codigo_acceso($2))
+                    WHERE i.tenant_id=$1 AND i.codigo=$2)
                 """, conn, tx);
             cmd.Parameters.AddWithValue(tenantId);
             cmd.Parameters.AddWithValue(codigo);
