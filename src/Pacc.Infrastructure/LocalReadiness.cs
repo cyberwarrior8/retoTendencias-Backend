@@ -1,10 +1,11 @@
 using System.Net.Sockets;
 using System.Text.Json;
 using Npgsql;
+using Pacc.Infrastructure.Notifications;
 
 namespace Pacc.Infrastructure;
 
-public sealed class LocalReadiness(string password, HttpClient http)
+public sealed class LocalReadiness(string password, HttpClient http, int? mailPort)
 {
     private readonly string connectionString = new NpgsqlConnectionStringBuilder
     {
@@ -70,10 +71,13 @@ public sealed class LocalReadiness(string password, HttpClient http)
         return result.IsSuccessStatusCode;
     }
 
-    private static async Task<bool> MailAsync(CancellationToken token)
+    private async Task<bool> MailAsync(CancellationToken token)
     {
+        var port = mailPort ?? CorreoLocal.PuertoPredeterminado;
+        if (port is < 1 or > 65535)
+            return false;
         using var client = new TcpClient();
-        await client.ConnectAsync("127.0.0.1", 11025, token);
+        await client.ConnectAsync("127.0.0.1", port, token);
         using var reader = new StreamReader(client.GetStream());
         return (await reader.ReadLineAsync(token))?.StartsWith("220 ") == true;
     }

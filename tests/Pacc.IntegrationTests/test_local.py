@@ -1,5 +1,7 @@
 import json
 import os
+import socket
+from urllib.error import HTTPError
 from pathlib import Path
 import subprocess
 import sys
@@ -62,6 +64,23 @@ class Limits(unittest.TestCase):
 
 
 class Services(unittest.TestCase):
+    def test_puerto_correo_configurado(self):
+        from services import cluster
+        # Mantener el puerto reservado, sin servidor SMTP ni envíos de avisos.
+        with socket.socket() as smtp, socket.socket() as gateway:
+            smtp.bind(("127.0.0.1", 0))
+            gateway.bind(("127.0.0.1", 0))
+            base = f"http://127.0.0.1:{gateway.getsockname()[1]}"
+            config = {"LocalProbes": "true", "PaccLocalPassword": dev.prepare()["PG_APP"],
+                      "Avisos__Puerto": str(smtp.getsockname()[1])}
+            gateway.close()
+            with cluster(base, config):
+                with self.assertRaises(HTTPError) as error:
+                    dev.HTTP.open(base + "/health/ready", timeout=8)
+                with error.exception as response:
+                    self.assertEqual(response.code, 503)
+                    self.assertIn("mailpit", json.load(response)["services"])
+
     def test_recovery(self):
         self.assertEqual(dev.wait_ready(timeout=10), {"status": "ready"})
         try:

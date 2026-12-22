@@ -7,6 +7,8 @@ namespace Pacc.Infrastructure.Notifications;
 // Simulador de desarrollo. No acepta un host externo, cuerpo libre ni enlaces recibidos del cliente.
 public sealed class CorreoLocal(int puerto)
 {
+    public const int PuertoPredeterminado = 11025;
+
     public async Task<string?> EnviarAsync(Entrega entrega, CancellationToken ct)
     {
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);

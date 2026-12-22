@@ -19,7 +19,8 @@ internal static class LocalHealth
             UseProxy = false,
             AllowAutoRedirect = false
         }));
-        builder.Services.AddSingleton(sp => new LocalReadiness(password, sp.GetRequiredService<HttpClient>()));
+        var mailPort = builder.Configuration.GetValue<int?>("Avisos:Puerto");
+        builder.Services.AddSingleton(sp => new LocalReadiness(password, sp.GetRequiredService<HttpClient>(), mailPort));
     }
 
     internal static void MapLocalHealth(this WebApplication app)

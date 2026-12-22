@@ -20,7 +20,8 @@ internal static class ServiceHost
                 throw new InvalidOperationException("Falta la clave local de PostgreSQL.");
             builder.Services.AddSingleton(new HttpClient(new HttpClientHandler
                 { UseProxy = false, AllowAutoRedirect = false }));
-            builder.Services.AddSingleton(sp => new LocalReadiness(password, sp.GetRequiredService<HttpClient>()));
+            var mailPort = builder.Configuration.GetValue<int?>("Avisos:Puerto");
+            builder.Services.AddSingleton(sp => new LocalReadiness(password, sp.GetRequiredService<HttpClient>(), mailPort));
         }
     }
 
