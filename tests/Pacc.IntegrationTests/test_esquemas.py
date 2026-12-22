@@ -128,6 +128,25 @@ class Esquemas(unittest.TestCase):
                     SELECT count(*) FROM institucion_{tenant}.evento_auditoria WHERE accion='alta';
                 """), f"{tenant}\n1")
 
+    def test_reversion_con_once_instituciones(self):
+        # Antes se agotaban los bloqueos al reunir las 594 particiones en una transacción.
+        with database() as db:
+            def migrate_schema(suffix):
+                ddl = (migrate.MIGRATIONS / f"040_esquemas{suffix}.sql").read_text(encoding="utf8")
+                db.sql("BEGIN;\n" + ddl + "\nCOMMIT;")
+
+            migrate_schema(".down")
+            for i in range(7):
+                db.sql(institution(f"T{i}"), "pacc_app")
+            migrate_schema("")
+            db.sql(institution("T50"), "pacc_app")
+            self.assertEqual(db.sql("SELECT count(*) FROM pg_inherits WHERE inhparent='pacc.organizacion'::regclass"),
+                             "11")
+            before = snapshot(db)
+            migrate_schema(".down")
+            self.assertEqual(snapshot(db), before)
+            self.assertEqual(db.sql("SELECT count(*) FROM pacc.institucion"), "11")
+
     def test_unicidad_global(self):
         with database() as db:
             db.sql("""
