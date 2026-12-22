@@ -1,5 +1,6 @@
 """PostgreSQL temporal de ensayo con roles reales, migraciones y dos instituciones."""
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import secrets
@@ -43,14 +44,16 @@ class TestDatabase:
 
 @contextmanager
 def database():
-    image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "postgres"],
-                                    cwd=ROOT, text=True).strip()
+    # Aplicar a los ensayos la misma capacidad de bloqueos que al servicio local.
+    model = subprocess.check_output(dev.COMPOSE + ["config", "--no-interpolate", "--format", "json"],
+                                    cwd=ROOT)
+    postgres = json.loads(model)["services"]["postgres"]
     values = {key: secrets.token_hex(24) for key in ("POSTGRES_PASSWORD", "APP_PASSWORD", "MIGRATION_PASSWORD")}
     container = subprocess.check_output([
         "docker", "run", "--rm", "-d", "-p", "127.0.0.1::5432",
         "-e", "POSTGRES_DB=pacc", "-e", "POSTGRES_PASSWORD", "-e", "APP_PASSWORD",
         "-e", "MIGRATION_PASSWORD", "-v", f"{ROOT / 'infra/init.sql'}:/docker-entrypoint-initdb.d/init.sql:ro",
-        image,
+        postgres["image"], *postgres["command"],
     ], env=os.environ | values, text=True).strip()
     try:
         db = TestDatabase(container, values["APP_PASSWORD"])
