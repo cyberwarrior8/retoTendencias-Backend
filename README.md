@@ -1,6 +1,6 @@
 # PACC · retoTendencias-Backend
 
-El [API Gateway y los cuatro microservicios](docs/GATEWAY.md) atienden al portal. Se conservan la URL pública, el proveedor OIDC, el contexto por institución y las transacciones de negocio. El directorio de acceso requiere la migración 039.
+El [API Gateway y los cuatro microservicios](docs/GATEWAY.md) atienden al portal. Se conservan la URL pública, el proveedor OIDC, el contexto por institución y las transacciones de negocio. El directorio de acceso requiere la migración 039. La migración 040 crea un [esquema físico por institución](docs/DB-01-03.md) y traslada las filas existentes sin cambiar la URL de la API.
 
 La [matriz de roles y permisos](docs/BE-01-04.md) describe la delegación, el alcance por departamento o institución y cómo comprobar la revocación con una sesión abierta.
 

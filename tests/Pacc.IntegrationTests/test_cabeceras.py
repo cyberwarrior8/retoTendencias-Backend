@@ -39,7 +39,6 @@ class EscenarioBorrador(unittest.TestCase):
         passwords = {k: secrets.token_hex(24) for k in accounts.values()}
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
             folder = Path(tmp)
-            migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
             series = (migration, *dependientes)
             if {"027_consolidacion", "029_recuperacion"}.intersection(series) and "030_publicacion" not in series:
                 series += ("030_publicacion",)
@@ -58,8 +57,7 @@ class EscenarioBorrador(unittest.TestCase):
                 series += ("036_parciales",)
             if "035_ejecucion" in series and "038_operacional" not in series:
                 series += ("038_operacional",)
-            for name in [m + ".down.sql" for m in reversed(series)] + [m + ".sql" for m in series]:
-                db.sql("BEGIN;\n" + (migrations / name).read_text(encoding="utf8") + "\nCOMMIT;")
+            db.reapply(*series)
             if "031_procesos" in series:
                 db.sql((ROOT / "tests/Fixtures/modalidades.sql").read_text(encoding="utf8"))
             db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))

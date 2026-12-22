@@ -58,8 +58,7 @@ class Organizacion(unittest.TestCase):
     def check_flow(self, db):
         migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         down = (migrations / "012_organizacion.down.sql").read_text(encoding="utf8")
-        up = (migrations / "012_organizacion.sql").read_text(encoding="utf8")
-        db.sql(f"BEGIN;\n{down}\n{up}\nCOMMIT;")
+        db.reapply("012_organizacion")
         self.request(403, account="planificador-b")
         self.request(403, account="plataforma")
         self.request(404, "/23")
