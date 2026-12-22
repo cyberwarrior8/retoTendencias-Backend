@@ -20,7 +20,8 @@ class Instituciones(unittest.TestCase):
     def request(self, account, expected, path=ROUTE, method="GET", data=None):
         req = Request(self.base + path, method=method, headers={
             "Authorization": "Bearer " + self.tokens[account],
-            "Content-Type": "application/json", "X-Forwarded-For": "192.0.2.64"
+            "Content-Type": "application/json", "X-Forwarded-For": "192.0.2.64",
+            **({"X-Pacc-Entrada": "institucion.A"} if path == SESSION and account == "admin-a" else {}),
         }, data=None if data is None else json.dumps(data).encode())
         try:
             response = dev.HTTP.open(req, timeout=10)
@@ -58,9 +59,8 @@ class Instituciones(unittest.TestCase):
     def check_flow(self, db):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         revertir = (migraciones / "010_auditoria.down.sql").read_text(encoding="utf-8")
-        aplicar = (migraciones / "010_auditoria.sql").read_text(encoding="utf-8")
         if db.sql("SELECT count(*) FROM pacc.evento_auditoria") == "0":
-            db.sql(f"BEGIN;\n{revertir}\n{aplicar}\nCOMMIT;")
+            db.reapply("010_auditoria")
         vista = (ROOT / "infra/lectura_auditoria.sql").read_text(encoding="utf-8")
         for tenant in (101, 202):
             db.sql(f"BEGIN;\n\\set tenant {tenant}\n{vista}\nCOMMIT;", "postgres")
@@ -75,6 +75,12 @@ class Instituciones(unittest.TestCase):
                    "anio": 2026, "moneda": "dop", "parametros": {"region": "Norte"}, "logoPng": LOGO}
         self.request(admin, 403, ROUTE, "POST", payload)
         created = self.request(platform, 201, ROUTE, "POST", payload)
+        tenant = created["tenantId"]
+        self.assertEqual(db.sql(f"""
+            SELECT count(*) FROM pg_class WHERE relnamespace='institucion_{tenant}'::regnamespace
+                AND relispartition AND relkind='r'"""), "54")
+        for table in ("ejercicio", "configuracion", "logo_institucion", "historial_institucion", "evento_auditoria"):
+            self.assertEqual(db.sql(f"SELECT tenant_id FROM institucion_{tenant}.{table}"), str(tenant))
         self.assertEqual(created["dominio"], "nueva.example.invalid")
         self.assertEqual(created["revision"], 1)
         self.assertEqual(created["logoPng"], LOGO)

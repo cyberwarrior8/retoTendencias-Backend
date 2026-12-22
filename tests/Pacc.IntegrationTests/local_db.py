@@ -26,6 +26,20 @@ class TestDatabase:
             "psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", "pacc",
         ], input=statement.encode("utf-8")).decode("utf-8").strip()
 
+    def reapply(self, *series):
+        # Las pruebas históricas que recrean tablas se ejecutan antes de repartir los datos.
+        def apply(name):
+            ddl = (migrate.MIGRATIONS / (name + ".sql")).read_text(encoding="utf8")
+            self.sql("BEGIN;\n" + ddl + "\nCOMMIT;")
+
+        schemas = "040_esquemas"
+        if schemas not in series:
+            series = (*series, schemas)
+        for name in reversed(series):
+            apply(name + ".down")
+        for name in series:
+            apply(name)
+
 
 @contextmanager
 def database():

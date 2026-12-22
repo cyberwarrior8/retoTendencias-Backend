@@ -20,6 +20,14 @@ DECLARE
     lector text := 'pacc_lector_' || id;
     tabla text;
 BEGIN
+    -- Desde 040 el alta de la institución crea las particiones y sus políticas.
+    IF to_regprocedure('pacc.crear_espacio(bigint,boolean)') IS NOT NULL THEN
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', espacio, lector);
+        FOREACH tabla IN ARRAY ARRAY['institucion','ejercicio','configuracion','organizacion'] LOOP
+            EXECUTE format('GRANT SELECT ON %I.%I TO %I', espacio, tabla, lector);
+        END LOOP;
+        RETURN;
+    END IF;
     EXECUTE format('CREATE SCHEMA %I', espacio);
     FOREACH tabla IN ARRAY ARRAY['institucion','ejercicio','configuracion','organizacion'] LOOP
         EXECUTE format(

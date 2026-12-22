@@ -75,6 +75,9 @@ class Usuarios(unittest.TestCase):
         req = Request((self.offline if offline else self.base) + path, method=method, headers={
             "Authorization": "Bearer " + self.tokens[user], "Content-Type": "application/json"
         }, data=None if data is None else json.dumps(data).encode())
+        if path == SESSION and os.getenv("PACC_GATEWAY") == "1":
+            entry = {"platform": "plataforma", "b": "institucion.B"}.get(user, "institucion.A")
+            req.add_header("X-Pacc-Entrada", entry)
         try:
             response = dev.HTTP.open(req, timeout=20)
         except HTTPError as error:

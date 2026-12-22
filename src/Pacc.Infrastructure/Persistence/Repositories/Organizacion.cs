@@ -80,7 +80,9 @@ public sealed class Organizacion(BaseInstitucional db) : IOrganizacion
                 "PO004" => new FalloOperacion(422, "NODO_INMUTABLE", "codigo", "Conserve el tipo y el código."),
                 "PO005" => new FalloOperacion(409, "RESPONSABLE_SUBORDINADO", detalle:
                     "Revise y retire la asignación incompatible en el centro de costo o área antes de modificar la unidad."),
-                "23505" when error.ConstraintName == "nodo_vigente" =>
+                // PostgreSQL informa el índice de la partición en el esquema institucional.
+                "23505" when error.TableName == "organizacion" &&
+                    error.ConstraintName is "nodo_vigente" or "organizacion_tenant_id_tipo_codigo_idx" =>
                     new FalloOperacion(409, "CODIGO_OCUPADO", "codigo", "El código ya está vigente para este tipo."),
                 "23503" => new FalloOperacion(422, "PADRE_NO_DISPONIBLE", "padreId",
                     "Seleccione un nodo superior vigente del tipo correspondiente."),
