@@ -1,0 +1,47 @@
+# Puerta de enlace y servicios de PACC
+
+## Alcance de la decisión
+
+RNF-001 y RNF-011. La SPA conserva una entrada HTTP en `http://127.0.0.1:15080/api/v1`. [Pacc.Gateway](../src/Pacc.Gateway/Program.cs) usa YARP para enviar la solicitud al servicio dueño del prefijo. Solo reenvía a destinos de configuración y transmite los cuerpos y las respuestas de descarga sin convertirlos a JSON. No reintenta operaciones de escritura. [Referencia del adaptador HTTP de YARP](https://learn.microsoft.com/aspnet/core/fundamentals/servers/yarp/direct-forwarding?view=aspnetcore-10.0).
+
+| Proceso ASP.NET | Rutas relativas a la entrada | Responsabilidad |
+|---|---|---|
+| [Identity](../src/Services/Pacc.Identity/Program.cs) | acceso, sesion, instituciones, organizacion, usuarios, roles | Directorio, membresía y administración |
+| [Planning](../src/Services/Pacc.Planning/Program.cs) | periodos, planes, catalogo, presupuesto, requerimientos | Captura, techos, aprobación, consolidación y versiones. DGCP en desarrollo |
+| [Purchasing](../src/Services/Pacc.Purchasing/Program.cs) | compras, expedientes | Procesos, solicitudes, ejecución y documentos de MinIO |
+| [Reporting](../src/Services/Pacc.Reporting/Program.cs) | reportes, auditoria, avisos | Panel, exportación, lectura auditora y entrega de avisos |
+
+Cada proyecto compila sus propios endpoints y se puede publicar con `dotnet publish`. El [host compartido](../src/Services/ServiceHost.cs) exige una clave interna distinta por proceso. El gateway reemplaza los encabezados internos y comunica la IP observada. Cada servicio valida el token OIDC, la membresía y el ámbito de las operaciones protegidas. La cuenta de plataforma conserva el registro de instituciones sin acceso a los módulos de una institución. El gateway carece de referencias a los proyectos de negocio y de configuración de PostgreSQL.
+
+La instalación de ensayo comparte PostgreSQL y los adaptadores de persistencia. La escritura de la bitácora conserva la transacción del cambio. Los cálculos, las reservas y los vínculos con el plan mantienen sus restricciones actuales. La separación es de servicios y procesos. No se migraron los datos a bases independientes. El proyecto combinado `Pacc.Api` permite exportar el contrato completo y ejecutar pruebas de compatibilidad. El arranque normal usa el gateway.
+
+## Acceso al portal
+
+1. En la entrada institucional, la SPA envía `POST /api/v1/acceso/institucion` con `{"institucion":"Institución A"}`. La [función de base de datos](../src/Pacc.Infrastructure/Persistence/Migrations/039_acceso.sql) compara la sigla (código registrado) o el nombre completo, sin distinguir mayúsculas y quitando espacios exteriores. Requiere una sola coincidencia activa con configuración vigente.
+2. El resultado se limita a `{"codigo":"A"}` o `{"codigo":null}`. Una entrada inexistente, ambigua o inactiva impide continuar. La consulta pública no devuelve usuarios, nombre, dominio, parámetros ni ID interno. La API limita el directorio por IP a 60 solicitudes por minuto. Una consulta inválida da 400, el límite da 429 y una indisponibilidad da 503.
+3. La SPA vuelve a consultar al enviar. Keycloak recibe el usuario como sugerencia de inicio, conserva la contraseña y gestiona el segundo factor cuando proceda. En la entrada de plataforma se omite la consulta y se solicita una cuenta de plataforma.
+4. El portal envía `X-Pacc-Entrada` en `GET /api/v1/sesion`. El valor es `institucion.A` para el ejemplo o `plataforma` para el registro global. El servicio de identidad publicado por el gateway rechaza con 403 la ausencia de selección y los cruces entre cuentas y entradas. El encabezado limita el acceso. La identidad y los permisos surgen de la sesión verificada. El host de compatibilidad sin gateway admite clientes antiguos sin encabezado.
+
+## Entorno local y recuperación
+
+Desde la raíz con las dependencias del [arranque local](../README.md), ejecute `python infra/dev.py up`. Se aplican las migraciones pendientes y se reservan puertos internos de loopback. [El supervisor](../infra/services.py) genera claves efímeras, limita las variables por servicio y vuelve a iniciar los procesos detenidos en el mismo puerto. Solo Purchasing recibe la configuración de objetos y solo Identity la credencial de gestión de usuarios. Para los adjuntos se requiere el [aprovisionamiento de MinIO](INF-02-01.md).
+
+- `python infra/dev.py check` consulta cinco veces la disponibilidad. `/health` indica que el gateway responde. `/health/ready` agrega las comprobaciones y enumera las dependencias caídas con 503. El resto de los servicios puede seguir respondiendo.
+- Para detener los cinco procesos use Ctrl+C en el supervisor o `python infra/dev.py stop` desde otra terminal. Tras el cierre, `python infra/dev.py serve` usa los binarios y contenedores ya preparados. `python infra/dev.py down` retira los contenedores y conserva los volúmenes.
+- Para revertir, detener primero el portal actualizado y el gateway. Reponer las versiones compatibles. Si se administra la base manualmente, aplicar [039_acceso.down.sql](../src/Pacc.Infrastructure/Persistence/Migrations/039_acceso.down.sql) con el rol de migración en una transacción. En la base sintética gestionada por dev.py registrar también la reversión en `pacc_dev.migracion`. El descenso elimina únicamente la función de búsqueda.
+- Para despliegues fuera de loopback se requieren destinos HTTPS, red privada y claves internas administradas. La configuración de cada destino corresponde a `Services__Identity__Address` y `Services__Identity__Key`, sustituyendo Identity por el servicio. En cada proceso se configura su `GatewayKey`. Este ensayo local no certifica un despliegue de producción.
+
+## Comprobación
+
+Con Docker, .NET 10 y los [requisitos de integración](QA-01-02.md), ejecutar desde la raíz.
+
+```powershell
+dotnet build Pacc.sln -warnaserror
+python -B tests/Pacc.ArchitectureTests/test_layers.py -v
+python -B tests/Pacc.ContractTests/test_contract.py
+python -B tests/Gateway/test_gateway.py -v
+$env:PACC_GATEWAY = "1"
+python -B tests/Pacc.IntegrationTests/test_oidc.py -v
+```
+
+Si se compiló con `-c Release`, usar `$env:PACC_TEST_RELEASE = "1"` en la terminal de pruebas. El ensayo del gateway utiliza PostgreSQL desechable, prueba códigos, nombres, duplicados, bajas y el rechazo de rutas protegidas, interrumpe Reporting y lo reinicia sin sustituir Identity. La prueba OIDC comprueba ámbito, acceso sin selección, origen, expiración y revocación. La suite de entrada del frontend añade el proveedor real, los cruces de cuenta y la validación de accesibilidad.

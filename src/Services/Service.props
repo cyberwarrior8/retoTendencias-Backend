@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <ApiRoot>$(MSBuildThisFileDirectory)../Pacc.Api</ApiRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Pacc.Application/Pacc.Application.csproj" />
+    <ProjectReference Include="../../Pacc.Infrastructure/Pacc.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <Compile Include="$(MSBuildThisFileDirectory)ServiceHost.cs" Link="ServiceHost.cs" />
+    <Compile Include="$(ApiRoot)/Auth/SesionActual.cs" Link="Auth/SesionActual.cs" />
+    <Compile Include="$(ApiRoot)/Endpoints/ApiProblem.cs" Link="Endpoints/ApiProblem.cs" />
+    <Compile Include="$(ApiRoot)/Bootstrap/Identidad.cs;$(ApiRoot)/Bootstrap/Persistencia.cs;$(ApiRoot)/Bootstrap/OrigenSolicitud.cs"
+             Link="Bootstrap/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

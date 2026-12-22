@@ -30,6 +30,15 @@ internal static class Persistencia
 {
     internal static void AddPersistencia(this WebApplicationBuilder builder)
     {
+        builder.AddBaseInstitucional();
+        builder.AddAdministracion();
+        builder.AddPlanificacion();
+        builder.AddCompras();
+        builder.AddInformes();
+    }
+
+    internal static void AddBaseInstitucional(this WebApplicationBuilder builder)
+    {
         var config = builder.Configuration;
         var connection = new NpgsqlConnectionStringBuilder(config.GetConnectionString("Pacc") ?? "")
         {
@@ -47,25 +56,45 @@ internal static class Persistencia
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IOrigenSolicitud, OrigenSolicitud>();
         builder.Services.AddSingleton<BaseInstitucional>();
-        builder.Services.AddScoped<ITransiciones, Transiciones>();
-        builder.Services.AddScoped<DecidirRequerimiento>();
+        builder.Services.AddScoped<IInstituciones, Instituciones>();
+    }
+
+    internal static void AddAdministracion(this WebApplicationBuilder builder)
+    {
+        builder.Services.AddScoped<AdministrarInstituciones>();
+        builder.Services.AddScoped<IOrganizacion, Organizacion>();
+        builder.Services.AddScoped<AdministrarOrganizacion>();
+    }
+
+    internal static void AddCompras(this WebApplicationBuilder builder)
+    {
         builder.Services.AddScoped<IProcesos, Procesos>();
         builder.Services.AddScoped<GestionarProcesos>();
         builder.Services.AddScoped<IEjecucion, Ejecucion>();
         builder.Services.AddScoped<GestionarEjecucion>();
+    }
+
+    internal static void AddInformes(this WebApplicationBuilder builder)
+    {
+        var config = builder.Configuration;
         builder.Services.AddScoped<IReportes, Reportes>();
         builder.Services.AddScoped<ConsultarPanel>();
         builder.Services.AddScoped<ConsultarCompras>();
         builder.Services.AddScoped<ExportarCompras>();
         builder.Services.AddSingleton<IArchivoReporte>(new ArchivoCompras(builder.Environment.IsDevelopment(), config["Reportes:Fuente"]));
+        builder.Services.AddScoped<IBitacora, Bitacora>();
+        builder.Services.AddScoped<ConsultarAuditoria>();
+    }
+
+    internal static void AddPlanificacion(this WebApplicationBuilder builder)
+    {
+        var config = builder.Configuration;
+        builder.Services.AddScoped<ITransiciones, Transiciones>();
+        builder.Services.AddScoped<DecidirRequerimiento>();
         builder.Services.AddScoped<ISeguimiento, Seguimiento>();
         builder.Services.AddScoped<ConsultarSeguimiento>();
         builder.Services.AddScoped<IPresupuesto, Presupuesto>();
         builder.Services.AddScoped<AdministrarPresupuesto>();
-        builder.Services.AddScoped<IInstituciones, Instituciones>();
-        builder.Services.AddScoped<AdministrarInstituciones>();
-        builder.Services.AddScoped<IOrganizacion, Organizacion>();
-        builder.Services.AddScoped<AdministrarOrganizacion>();
         builder.Services.AddScoped<IPeriodos, Periodos>();
         builder.Services.AddScoped<AdministrarPeriodos>();
         builder.Services.AddScoped<IConsolidaciones, Consolidaciones>();
@@ -90,7 +119,5 @@ internal static class Persistencia
         builder.Services.AddScoped<ICatalogo, Catalogo>();
         builder.Services.AddScoped<IImportadorCatalogo, ImportadorCatalogo>();
         builder.Services.AddScoped<AdministrarCatalogo>();
-        builder.Services.AddScoped<IBitacora, Bitacora>();
-        builder.Services.AddScoped<ConsultarAuditoria>();
     }
 }

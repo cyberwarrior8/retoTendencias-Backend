@@ -1,3 +1,6 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Mvc;
+using Npgsql;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -12,12 +15,17 @@ using Pacc.Infrastructure.Persistence.Repositories;
 
 namespace Pacc.Api.Bootstrap;
 
+internal sealed record ConsultaAcceso(string? Institucion);
+internal sealed record ResultadoAcceso(string? Codigo);
+
 internal static class Identidad
 {
+    internal const string Consulta = "/api/v1/acceso/institucion";
+    internal const string Entrada = "X-Pacc-Entrada";
     internal const string Scheme = "PaccOidc";
     internal const string Path = "/api/v1/sesion";
 
-    internal static void AddIdentidad(this WebApplicationBuilder builder)
+    internal static void AddIdentidad(this WebApplicationBuilder builder, bool administrar = true)
     {
         var options = builder.Configuration.GetSection("Oidc");
         var issuer = options["Issuer"];
@@ -35,7 +43,7 @@ internal static class Identidad
         builder.Services.AddCors(cors => cors.AddDefaultPolicy(policy =>
         {
             if (origin is not null)
-                policy.WithOrigins(origin).WithHeaders("Authorization", "Content-Type", "If-Match")
+                policy.WithOrigins(origin).WithHeaders("Authorization", "Content-Type", "If-Match", Entrada)
                     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE");
         }));
         builder.Services.AddAuthentication().AddJwtBearer(Scheme, jwt =>
@@ -81,19 +89,30 @@ internal static class Identidad
                 return Task.CompletedTask;
             };
         });
+        builder.Services.AddScoped<AccesoInstitucional>();
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = 429;
+            options.AddPolicy("directorio", http => RateLimitPartition.GetFixedWindowLimiter(
+                http.Connection.RemoteIpAddress?.ToString() ?? "local",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+        });
         builder.Services.AddSingleton(new MembresiasJson(options["MembershipsPath"]));
         builder.Services.AddScoped<IMembresias, Membresias>();
-        builder.Services.AddScoped(sp =>
-            new Usuarios(sp.GetRequiredService<BaseInstitucional>(), issuer ?? ""));
-        builder.Services.AddScoped<IUsuarios>(sp => sp.GetRequiredService<Usuarios>());
-        builder.Services.AddScoped<IRoles>(sp => sp.GetRequiredService<Usuarios>());
-        builder.Services.AddScoped<AdministrarRoles>();
-        builder.Services.AddScoped<AdministrarUsuarios>();
-        builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        builder.Services.AddScoped<IProveedorIdentidad>(sp =>
-            new KeycloakUsuarios(sp.GetRequiredService<IHttpClientFactory>().CreateClient("usuarios-idp"),
-                issuer ?? "", options["UsersSecret"], local));
+        if (administrar)
+        {
+            builder.Services.AddScoped(sp =>
+                new Usuarios(sp.GetRequiredService<BaseInstitucional>(), issuer ?? ""));
+            builder.Services.AddScoped<IUsuarios>(sp => sp.GetRequiredService<Usuarios>());
+            builder.Services.AddScoped<IRoles>(sp => sp.GetRequiredService<Usuarios>());
+            builder.Services.AddScoped<AdministrarRoles>();
+            builder.Services.AddScoped<AdministrarUsuarios>();
+            builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            builder.Services.AddScoped<IProveedorIdentidad>(sp =>
+                new KeycloakUsuarios(sp.GetRequiredService<IHttpClientFactory>().CreateClient("usuarios-idp"),
+                    issuer ?? "", options["UsersSecret"], local));
+        }
         builder.Services.AddScoped<IAuthorizationHandler, VerificarSesion>();
         builder.Services.AddAuthorizationBuilder().SetDefaultPolicy(
             new AuthorizationPolicyBuilder(Scheme).RequireAuthenticatedUser()
@@ -107,10 +126,42 @@ internal static class Identidad
 
     internal static void MapSesion(this WebApplication app)
     {
-        app.MapGet(Path, (HttpContext http) =>
+        app.UseRateLimiter();
+        app.MapPost(Consulta, async Task<IResult> (ConsultaAcceso datos, AccesoInstitucional acceso,
+            HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(http.Sesion());
+            var criterio = datos.Institucion?.Trim();
+            if (string.IsNullOrEmpty(criterio) || criterio.Length > 200 || criterio.Any(char.IsControl))
+                return ApiProblem.Result(http, 400);
+            try
+            {
+                return Results.Ok(new ResultadoAcceso(await acceso.ResolverAsync(criterio, ct)));
+            }
+            catch (NpgsqlException) { return ApiProblem.Result(http, 503); }
+        }).AllowAnonymous().RequireRateLimiting("directorio").WithName("ResolverInstitucion")
+          .WithSummary("Resolver un código o nombre exacto de institución activa")
+          .Produces<ResultadoAcceso>().Produces<ApiProblem>(400).Produces(429).Produces<ApiProblem>(503);
+
+        var requiereEntrada = app.Configuration["GatewayKey"] is not null;
+        app.MapGet(Path, async Task<IResult> (HttpContext http, AccesoInstitucional acceso,
+            [FromHeader(Name = Entrada)] string? entrada, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var actor = http.Sesion();
+            if (requiereEntrada || entrada is not null)
+            {
+                const string prefijo = "institucion.";
+                try
+                {
+                    var permitido = actor.EsPlataforma() ? entrada == "plataforma"
+                        : entrada is { Length: <= 212 } && entrada.StartsWith(prefijo, StringComparison.Ordinal)
+                            && await acceso.CoincideAsync(actor.TenantId, entrada[prefijo.Length..], ct);
+                    if (!permitido) return ApiProblem.Result(http, 403);
+                }
+                catch (NpgsqlException) { return ApiProblem.Result(http, 503); }
+            }
+            return Results.Ok(actor);
         }).RequireAuthorization()
           .WithName("ConsultarSesion")
           .WithSummary("Consultar la membresía y los permisos efectivos de la sesión")

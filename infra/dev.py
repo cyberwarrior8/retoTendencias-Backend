@@ -126,9 +126,12 @@ def wait_ready(expected=200, timeout=120, process=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["init", "up", "down", "ps", "check", "verify"])
+    parser.add_argument("action", choices=["init", "up", "down", "ps", "check", "verify", "serve", "stop"])
     action = parser.parse_args().action
     os.chdir(ROOT)
+    if action == "stop":
+        (LOCAL / "gateway.pid").unlink(missing_ok=True)
+        return
     if action == "check":
         for _ in range(5):
             print(wait_ready(timeout=5))
@@ -142,40 +145,52 @@ def main():
         return
     if action == "verify":
         subprocess.run([sys.executable, "tests/Pacc.ArchitectureTests/test_layers.py", "-v"], check=True)
-    subprocess.run(["dotnet", "build", "Pacc.sln"], check=True)
-    # Las variables del shell tienen prioridad sobre --env-file.
-    subprocess.run(COMPOSE + ["up", "-d", "--wait", "--build"],
-                   env=os.environ | values, check=True)
+    if action != "serve":
+        subprocess.run(["dotnet", "build", "Pacc.sln"], check=True)
+        # Las variables del shell tienen prioridad sobre --env-file.
+        subprocess.run(COMPOSE + ["up", "-d", "--wait", "--build"],
+                       env=os.environ | values, check=True)
     check_database()
     from migrate import prepare_db
     prepare_db(COMPOSE + ["exec", "-T", "postgres"])
-    process = subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
-                                "--urls", BASE],
-                               env=os.environ | {"PaccLocalPassword": values["PG_APP"],
-                                                 "DOTNET_ENVIRONMENT": "Development",
-                                                 "Avisos__Instituciones__0": "101",
-                                                 "Avisos__Instituciones__1": "202",
-                                                 "Oidc__Issuer": "http://127.0.0.1:18080/realms/pacc",
-                                                 "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
-                                                 "Oidc__UsersSecret": values["OIDC_USERS"],
-                                                 "Oidc__Origin": "http://localhost:5173",
-                                                 "Oidc__MembershipsPath": str(ROOT / "tests/Fixtures/membresias.json"),
-                                                 "NO_PROXY": "localhost,127.0.0.1"})
+    from services import cluster
+    config = service_config(values)
     try:
-        print(wait_ready(process=process), flush=True)
-        if process.poll() is not None:
-            raise SystemExit("La API terminó antes de la comprobación. Revise el puerto 15080.")
-        if action == "verify":
-            subprocess.run([sys.executable, "tests/Pacc.IntegrationTests/test_local.py", "-v"], check=True)
-            subprocess.run([sys.executable, __file__, "check"], check=True)
-            return
-        raise SystemExit(process.wait())
+        with cluster(BASE, config) as processes:
+            gateway = processes["Gateway"]
+            print(wait_ready(process=gateway), flush=True)
+            if action == "verify":
+                subprocess.run([sys.executable, "tests/Pacc.IntegrationTests/test_local.py", "-v"], check=True)
+                subprocess.run([sys.executable, __file__, "check"], check=True)
+                return
+            # La copia de escritorio también puede cerrarse sin una terminal interactiva.
+            control = LOCAL / "gateway.pid"
+            owner = str(os.getpid())
+            control.write_text(owner, encoding="ascii")
+            while control.is_file() and control.read_text(encoding="ascii") == owner:
+                time.sleep(2)
+                processes.recover()
     except KeyboardInterrupt:
         pass
     finally:
-        if process.poll() is None:
-            process.terminate()
-            process.wait()
+        control = LOCAL / "gateway.pid"
+        if control.is_file() and control.read_text(encoding="ascii") == str(os.getpid()):
+            control.unlink()
+
+
+def service_config(values):
+    config = {
+        "PaccLocalPassword": values["PG_APP"], "LocalProbes": "true",
+        "Avisos__Instituciones__0": "101", "Avisos__Instituciones__1": "202",
+        "Oidc__Issuer": "http://127.0.0.1:18080/realms/pacc",
+        "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+        "Oidc__UsersSecret": values["OIDC_USERS"], "Oidc__Origin": "http://localhost:5173",
+        "Oidc__MembershipsPath": str(ROOT / "tests/Fixtures/membresias.json"),
+    }
+    storage = LOCAL / "objetos.env"
+    if storage.is_file():
+        config.update(dict(row.split("=", 1) for row in storage.read_text().splitlines() if row))
+    return config
 
 
 if __name__ == "__main__":

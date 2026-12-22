@@ -18,7 +18,7 @@ public sealed class LocalReadiness(string password, HttpClient http)
         Pooling = false
     }.ConnectionString;
 
-    public async Task<string[]> FailuresAsync(CancellationToken cancellation)
+    public async Task<string[]> FailuresAsync(CancellationToken cancellation, params string[] dependencies)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
@@ -32,6 +32,8 @@ public sealed class LocalReadiness(string password, HttpClient http)
 
         async Task<string?> Probe(string service, Func<CancellationToken, Task<bool>> check)
         {
+            if (dependencies.Length > 0 && !dependencies.Contains(service))
+                return null;
             try
             {
                 return await check(token) ? null : service;

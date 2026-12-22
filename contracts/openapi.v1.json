@@ -54,6 +54,60 @@
         }
       }
     },
+    "/api/v1/acceso/institucion": {
+      "post": {
+        "tags": [
+          "Pacc.Api"
+        ],
+        "summary": "Resolver un código o nombre exacto de institución activa",
+        "operationId": "ResolverInstitucion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsultaAcceso"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoAcceso"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sesion": {
       "get": {
         "tags": [
@@ -61,6 +115,15 @@
         ],
         "summary": "Consultar la membresía y los permisos efectivos de la sesión",
         "operationId": "ConsultarSesion",
+        "parameters": [
+          {
+            "name": "X-Pacc-Entrada",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -14313,6 +14376,20 @@
           }
         }
       },
+      "ConsultaAcceso": {
+        "required": [
+          "institucion"
+        ],
+        "type": "object",
+        "properties": {
+          "institucion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CortePlan": {
         "required": [
           "versionId",
@@ -18640,6 +18717,20 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ResultadoAcceso": {
+        "required": [
+          "codigo"
+        ],
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
