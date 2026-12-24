@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT / "infra"), str(ROOT / "tests/Pacc.IntegrationTests"),
 from services import HTTP, cluster, stop, wait_alive
 from local_db import database
 from dev import service_config
-from test_contract import gateway_settings
+from test_contract import server, with_report_font
 
 
 class Gateway(unittest.TestCase):
@@ -42,17 +42,32 @@ class Gateway(unittest.TestCase):
 
     def test_fuente_del_ensayo(self):
         with patch.dict(os.environ, {"REPORTES__FUENTE": "ensayo.ttf", "Avisos__Puerto": "1026"}, clear=True):
-            self.assertEqual(gateway_settings({}), {"Reportes__Fuente": "ensayo.ttf"})
+            self.assertEqual(with_report_font({}), {"Reportes__Fuente": "ensayo.ttf"})
             explicit = {"reportes__fuente": "otra.ttf"}
-            self.assertEqual(gateway_settings(explicit), explicit)
+            self.assertEqual(with_report_font(explicit), explicit)
         with patch.dict(os.environ, {}, clear=True), patch.object(sys, "platform", "darwin"):
-            self.assertEqual(gateway_settings({})["Reportes__Fuente"], "/System/Library/Fonts/Supplemental/Arial.ttf")
+            self.assertEqual(with_report_font({})["Reportes__Fuente"], "/System/Library/Fonts/Supplemental/Arial.ttf")
+
+    def test_fuente_en_proceso_directo(self):
+        # En cobertura no se heredan PACC_GATEWAY ni Reportes__Fuente.
+        for env, overrides, expected in [
+            ({}, {}, "/System/Library/Fonts/Supplemental/Arial.ttf"),
+            ({"REPORTES__FUENTE": "entorno.ttf"}, {}, "entorno.ttf"),
+            ({"REPORTES__FUENTE": "entorno.ttf"}, {"Reportes__Fuente": "caso.ttf"}, "caso.ttf"),
+        ]:
+            with self.subTest(expected=expected), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "platform", "darwin"), patch("test_contract.subprocess.Popen") as launch, \
+                    patch("test_contract.get", return_value=(200, "application/json", {"status": "alive"})):
+                launch.return_value.__enter__.return_value.poll.return_value = None
+                with server("Development", overrides):
+                    settings = launch.call_args.kwargs["env"]
+                    self.assertEqual([v for k, v in settings.items() if k.lower() == "reportes__fuente"], [expected])
 
     def test_servicios_y_directorio(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.base = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        config = gateway_settings({})
+        config = with_report_font({})
         with database() as db, cluster(self.base, config | {"ConnectionStrings__Pacc": db.connection_string}) as processes:
             self.assertEqual(len({p.pid for p in processes.values()}), 5)
             for service, (_, settings) in processes.settings.items():

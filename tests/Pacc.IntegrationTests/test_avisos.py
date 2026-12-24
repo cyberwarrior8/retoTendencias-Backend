@@ -73,6 +73,24 @@ class Avisos(EscenarioAprobacion):
         wait_for(self.smtp_ready)
         wait_for(self.messages)
 
+    def recover_mail(self, db, notice_id):
+        # El trabajador usa FOR UPDATE SKIP LOCKED. Bloquear solo este aviso mientras
+        # arranca Docker preserva la fecha original de reintento y evita agotar los intentos.
+        command = db.command + ["psql", "-X", "-qtA", "-v", "ON_ERROR_STOP=1",
+                                "-U", "pacc_migration", "-d", "pacc"]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as session:
+            session.stdin.write(f"""BEGIN;
+                SET LOCAL statement_timeout='5s';
+                SELECT count(*) FROM (SELECT 1 FROM pacc.aviso
+                    WHERE tenant_id=101 AND aviso_id={int(notice_id)} AND estado_correo='fallido'
+                        AND intentos=1 FOR UPDATE) AS aviso;
+            """)
+            session.stdin.flush()
+            self.assertEqual(session.stdout.readline().strip(), "1", "Falta el aviso pendiente de reintento")
+            self.start_mail()
+            session.communicate("COMMIT;\n", timeout=10)
+            self.assertEqual(session.returncode, 0)
+
     def stop_mail(self):
         if self.container:
             subprocess.run(["docker", "stop", self.container], check=True, stdout=subprocess.DEVNULL)
@@ -102,18 +120,18 @@ class Avisos(EscenarioAprobacion):
         rid = route.rsplit("/", 1)[1]
         [first] = self.request(DIRECTOR, 200, NOTICES)["avisos"]
         path = NOTICES + "/" + str(first["id"])
+        self.assertEqual(self.status(DIRECTOR, path, "fallido")["intentos"], 1)
+        self.recover_mail(db, first["id"])
         self.assertEqual((first["accion"], first["revision"], first["requerimientoId"]),
                          ("EnviarRevision", 3, rid))
         self.assertEqual(first["enlace"], route + "/cronologia")
         self.assertEqual(self.request(DIRECTOR, 200, first["enlace"])[-1]["estado"], "en_revision")
         self.assertIsNone(first["leido"])
-        self.assertEqual(self.status(DIRECTOR, path, "fallido")["intentos"], 1)
-        self.start_mail()
         for user in (A, B, AJENO, OTRO, PRESUPUESTO):
             self.assertEqual(self.request(user, 200, NOTICES)["avisos"], [])
             self.request(user, 404, path)
             self.request(user, 404, path + "/lectura", "PUT")
-        self.assertIn(self.status(DIRECTOR, path, "enviado")["intentos"], (2, 3))
+        self.assertEqual(self.status(DIRECTOR, path, "enviado")["intentos"], 2)
         inbox = self.messages()
         self.assertEqual(inbox["total"], 1)
         self.assertEqual(inbox["messages"][0]["To"][0]["Address"], DIRECTOR + "@example.invalid")

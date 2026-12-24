@@ -49,8 +49,8 @@ def get(base, path, bearer=None, entry=None):
         return response.status, response.headers.get_content_type(), json.loads(data) if data else None
 
 
-def gateway_settings(overrides):
-    # El entorno del clúster se aísla. Solo Reporting recibe la fuente de la prueba.
+def with_report_font(overrides):
+    # Misma precedencia en ambos modos: configuración del caso, entorno y fuente de macOS.
     if any(key.lower() == "reportes__fuente" for key in overrides):
         return overrides
     font = next((value for key, value in os.environ.items() if key.lower() == "reportes__fuente"), None)
@@ -64,18 +64,21 @@ def server(environment, overrides=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    settings = with_report_font(overrides or {})
     if os.getenv("PACC_GATEWAY") == "1" and overrides is not None:
         sys.path.insert(0, str(ROOT / "infra"))
         from services import cluster
-        with cluster(base, gateway_settings(overrides), environment):
+        with cluster(base, settings, environment):
             yield base
         return
-    env = os.environ | {
+    # Evitar dos claves con distinta capitalización para la misma opción de .NET.
+    inherited = {key: value for key, value in os.environ.items() if key.lower() != "reportes__fuente"}
+    env = inherited | {
         "DOTNET_ENVIRONMENT": environment, "ASPNETCORE_ENVIRONMENT": environment,
         "PaccLocalPassword": secrets.token_hex(24),
         "PaccContractKey": base64.b64encode(KEY).decode(),
         "Logging__LogLevel__Default": "Warning",
-    } | (overrides or {})
+    } | settings
     build = "Release" if os.getenv("PACC_TEST_RELEASE") == "1" else "Debug"
     with subprocess.Popen(["dotnet", f"src/Pacc.Api/bin/{build}/net10.0/Pacc.Api.dll",
                            "--urls", base], cwd=ROOT, env=env) as process:
