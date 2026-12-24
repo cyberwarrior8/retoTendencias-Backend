@@ -1,5 +1,6 @@
 """SEC-01-02. Perfil local aislado, con identidad y datos sintéticos."""
 import base64
+from contextlib import contextmanager
 import datetime as dt
 import ipaddress
 import json
@@ -9,6 +10,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -40,30 +42,62 @@ def certificate(folder):
         pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
 
 
+@contextmanager
+def tls_endpoint(folder):
+    build = "Release" if os.getenv("PACC_TEST_RELEASE") == "1" else "Debug"
+    output = ROOT / "src/Pacc.Api/bin" / build / "net10.0"
+    if not (output / "Pacc.Api.dll").is_file():
+        raise FileNotFoundError(f"Compile la API con dotnet build Pacc.sln -c {build}")
+    # .NET 10 en macOS solo admite TLS 1.3 en el cliente. Probar el mismo servidor en Linux.
+    container = sys.platform == "darwin" or os.getenv("PACC_TLS_DOCKER") == "1"
+    prefix = "Kestrel__Endpoints__Ensayo__"
+    config = {prefix + "SslProtocols__0": "Tls13",
+              prefix + "Certificate__Path": "/cert/local.pem" if container else str(folder / "local.pem"),
+              prefix + "Certificate__KeyPath": "/cert/key.pem" if container else str(folder / "key.pem"),
+              "PaccLocalPassword": secrets.token_hex(24), "DOTNET_ENVIRONMENT": "Production",
+              "ASPNETCORE_ENVIRONMENT": "Production", "Logging__LogLevel__Default": "Warning"}
+    if container:
+        config[prefix + "Url"] = "https://0.0.0.0:8443"
+        command = ["docker", "run", "--rm", "-d", "-p", "127.0.0.1::8443", "-w", "/app",
+                   "-v", f"{output}:/app:ro", "-v", f"{folder}:/cert:ro"]
+        for key in config:
+            command.extend(["-e", key])
+        cid = subprocess.check_output(command + ["mcr.microsoft.com/dotnet/aspnet:10.0", "dotnet", "Pacc.Api.dll"],
+                                      env=os.environ | config, text=True).strip()
+        try:
+            address = subprocess.check_output(["docker", "port", cid, "8443/tcp"], text=True).strip()
+            if not address.startswith("127.0.0.1:"):
+                raise RuntimeError("La prueba TLS requiere un puerto de loopback")
+            yield "https://" + address, None
+        finally:
+            subprocess.run(["docker", "stop", "-t", "2", cid], check=True, stdout=subprocess.DEVNULL)
+        return
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        url = f"https://127.0.0.1:{sock.getsockname()[1]}"
+    config[prefix + "Url"] = url
+    api = subprocess.Popen(["dotnet", output / "Pacc.Api.dll"], cwd=ROOT, env=os.environ | config)
+    try:
+        yield url, api
+    finally:
+        if api.poll() is None:
+            api.terminate()
+            api.wait(timeout=10)
+
+
 class Controls(unittest.TestCase):
     def test_tls(self):
-        with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock:
+        with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             certificate(folder)
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-            sock.close()
-            url = f"https://127.0.0.1:{port}"
-            prefix = "Kestrel__Endpoints__Ensayo__"
-            config = {prefix + "Url": url, prefix + "SslProtocols__0": "Tls13",
-                      prefix + "Certificate__Path": str(folder / "local.pem"),
-                      prefix + "Certificate__KeyPath": str(folder / "key.pem"),
-                      "PaccLocalPassword": secrets.token_hex(24),
-                      "DOTNET_ENVIRONMENT": "Production"}
             context = ssl.create_default_context(cafile=str(folder / "local.pem"))
             context.maximum_version = context.minimum_version = ssl.TLSVersion.TLSv1_3
             client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                                  urllib.request.HTTPSHandler(context=context))
-            api = subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll"],
-                                   cwd=ROOT, env=os.environ | config)
-            try:
+            with tls_endpoint(folder) as (url, api):
                 for _ in range(60):
-                    if api.poll() is not None:
+                    if api is not None and api.poll() is not None:
                         self.fail("No se inició Kestrel")
                     try:
                         with client.open(url + "/health", timeout=3) as response:
@@ -81,9 +115,6 @@ class Controls(unittest.TestCase):
                 context.maximum_version = context.minimum_version = ssl.TLSVersion.TLSv1_3
                 with client.open(url + "/health", timeout=3) as response:
                     self.assertEqual(json.load(response), {"status": "alive"})
-            finally:
-                api.terminate()
-                api.wait(timeout=10)
 
     def test_aes_256_gcm_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,7 +157,9 @@ class Controls(unittest.TestCase):
                     self.assertIsNone(sign_in(browser, issuer, "admin-a", passwords["ADMIN_A"], lambda: None))
                     self.assertEqual(get(base, SESSION)[0], 401)
                     result = sign_in(browser, issuer, "admin-a", passwords["ADMIN_A"], totp.now)
-                    status, _, session = get(base, SESSION, result["access_token"])
+                    if os.getenv("PACC_GATEWAY") == "1":
+                        self.assertEqual(get(base, SESSION, result["access_token"])[0], 403)
+                    status, _, session = get(base, SESSION, result["access_token"], "institucion.A")
                     self.assertEqual(status, 200)
                     self.assertEqual(session["rol"], "administrador")
                     self.assertFalse(any(s in json.dumps(session) for s in

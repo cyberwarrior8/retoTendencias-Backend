@@ -1,4 +1,5 @@
 """Regresión de la validación de AC-03 sin Docker ni instrumentación."""
+from collections import Counter
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,10 +7,24 @@ import unittest
 from xml.sax.saxutils import quoteattr
 
 from informe import passed, summarize
-from run import isolate_environment
+from run import GROUPS as OFFICIAL_GROUPS, ROOT, groups_for, isolate_environment
 
 OK = "Ran 1 test in 0.01s\n\nOK\n"
 GROUPS = {"a": "uno", "b": "dos"}
+
+
+class Inventory(unittest.TestCase):
+    def test_inventario_actual_sin_omisiones_ni_duplicados(self):
+        expected = Counter(p.stem[5:] for p in (ROOT / "tests").glob("Pacc.*Tests/test_*.py"))
+        self.assertEqual(groups_for(ROOT), OFFICIAL_GROUPS)
+        listed = ["layers"] + [name for group in OFFICIAL_GROUPS.values() for name in group.split()]
+        self.assertEqual(Counter(listed), expected)
+
+    def test_versiones_anteriores_a_esquemas(self):
+        with TemporaryDirectory() as directory:
+            historical = groups_for(Path(directory))
+            self.assertNotIn("esquemas", historical["identidad"].split())
+            self.assertIn("esquemas", OFFICIAL_GROUPS["identidad"].split())
 
 
 class Environment(unittest.TestCase):
@@ -19,7 +34,7 @@ class Environment(unittest.TestCase):
         inherited = ["ConnectionStrings__Pacc", "SQLCONNSTR_Pacc", "CUSTOMCONNSTR_Pacc",
                      "ASPNETCORE_ConnectionStrings:Pacc", "DotNet_Avisos__Instituciones__0",
                      "AVISOS:Puerto", "Oidc__Issuer", "Objetos__Endpoint", "Kestrel__Endpoints__Api__Url",
-                     "PACC_ACTUALIZAR_MUESTRA", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE"]
+                     "PACC_ACTUALIZAR_MUESTRA", "PACC_TEST_RELEASE", "PACC_GATEWAY", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE"]
         env = keep | dict.fromkeys(inherited, "1")
         isolate_environment(env)
         self.assertEqual(env, keep)

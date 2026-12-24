@@ -49,6 +49,16 @@ def get(base, path, bearer=None, entry=None):
         return response.status, response.headers.get_content_type(), json.loads(data) if data else None
 
 
+def gateway_settings(overrides):
+    # El entorno del clúster se aísla. Solo Reporting recibe la fuente de la prueba.
+    if any(key.lower() == "reportes__fuente" for key in overrides):
+        return overrides
+    font = next((value for key, value in os.environ.items() if key.lower() == "reportes__fuente"), None)
+    if font is None and sys.platform == "darwin":
+        font = "/System/Library/Fonts/Supplemental/Arial.ttf"
+    return overrides if font is None else overrides | {"Reportes__Fuente": font}
+
+
 @contextmanager
 def server(environment, overrides=None):
     with socket.socket() as sock:
@@ -57,7 +67,7 @@ def server(environment, overrides=None):
     if os.getenv("PACC_GATEWAY") == "1" and overrides is not None:
         sys.path.insert(0, str(ROOT / "infra"))
         from services import cluster
-        with cluster(base, overrides, environment):
+        with cluster(base, gateway_settings(overrides), environment):
             yield base
         return
     env = os.environ | {

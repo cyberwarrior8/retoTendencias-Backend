@@ -20,12 +20,20 @@ DLL = "src/Pacc.Api/bin/Debug/net10.0/Pacc.*.dll"
 def isolate_environment(env):
     # Las pruebas inyectan sus propios destinos después de limpiar la configuración heredada.
     sections = {"CONNECTIONSTRINGS", "AVISOS", "OIDC", "OBJETOS", "KESTREL", "REPORTES", "PLANES",
-                "PACCLOCALPASSWORD", "PACCCONTRACTKEY", "S3_A", "S3_B", "PACC_ACTUALIZAR_MUESTRA"}
+                "PACCLOCALPASSWORD", "PACCCONTRACTKEY", "S3_A", "S3_B", "PACC_ACTUALIZAR_MUESTRA",
+                "PACC_TEST_RELEASE", "PACC_GATEWAY"}
     for key in list(env):
         name = key.upper().removeprefix("ASPNETCORE_").removeprefix("DOTNET_")
         section = name.replace("__", ":").split(":", 1)[0]
         if section in sections or "CONNSTR_" in name or name.startswith("COMPOSE_"):
             del env[key]
+
+
+def groups_for(root):
+    # Los dos informes históricos se generaron antes de DB-01-03.
+    if (root / "tests/Pacc.IntegrationTests/test_esquemas.py").is_file():
+        return GROUPS
+    return GROUPS | {"identidad": GROUPS["identidad"].removesuffix(" esquemas")}
 
 
 def test(name):
@@ -46,7 +54,7 @@ def group(name):
         servicios.run()
     else:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            list(pool.map(test, (GROUPS | SMOKE)[name].split()))
+            list(pool.map(test, (groups_for(Path.cwd()) | SMOKE)[name].split()))
 
 
 def collect(args):
@@ -70,7 +78,7 @@ def collect(args):
     subprocess.run([sys.executable, "infra/dev.py", "init"], check=True)
     subprocess.run(["dotnet", "build", "Pacc.sln", "-m:1"], check=True)
     test("layers")
-    groups = SMOKE if args.smoke else GROUPS
+    groups = SMOKE if args.smoke else groups_for(target)
     reports = []
     for name in groups:
         report = LOCAL / f"{name}.xml"

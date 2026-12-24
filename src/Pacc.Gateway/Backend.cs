@@ -51,7 +51,8 @@ internal sealed class Backend : HttpTransformer
                 return result.Services;
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException
-            or IOException or JsonException or NotSupportedException) { }
+            or IOException or JsonException or NotSupportedException)
+        { }
         return [Name];
     }
 

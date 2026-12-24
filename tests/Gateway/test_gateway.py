@@ -10,10 +10,12 @@ from urllib.error import HTTPError
 from urllib.request import Request
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "infra"), str(ROOT / "tests/Pacc.IntegrationTests")]
+sys.path[:0] = [str(ROOT / "infra"), str(ROOT / "tests/Pacc.IntegrationTests"),
+                str(ROOT / "tests/Pacc.ContractTests")]
 from services import HTTP, cluster, stop, wait_alive
 from local_db import database
 from dev import service_config
+from test_contract import gateway_settings
 
 
 class Gateway(unittest.TestCase):
@@ -38,12 +40,24 @@ class Gateway(unittest.TestCase):
         self.assertEqual(config["Reportes__Fuente"], "prueba.ttf")
         self.assertEqual(config["Oidc__Origin"], "http://localhost:5173")
 
+    def test_fuente_del_ensayo(self):
+        with patch.dict(os.environ, {"REPORTES__FUENTE": "ensayo.ttf", "Avisos__Puerto": "1026"}, clear=True):
+            self.assertEqual(gateway_settings({}), {"Reportes__Fuente": "ensayo.ttf"})
+            explicit = {"reportes__fuente": "otra.ttf"}
+            self.assertEqual(gateway_settings(explicit), explicit)
+        with patch.dict(os.environ, {}, clear=True), patch.object(sys, "platform", "darwin"):
+            self.assertEqual(gateway_settings({})["Reportes__Fuente"], "/System/Library/Fonts/Supplemental/Arial.ttf")
+
     def test_servicios_y_directorio(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.base = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        with database() as db, cluster(self.base, {"ConnectionStrings__Pacc": db.connection_string}) as processes:
+        config = gateway_settings({})
+        with database() as db, cluster(self.base, config | {"ConnectionStrings__Pacc": db.connection_string}) as processes:
             self.assertEqual(len({p.pid for p in processes.values()}), 5)
+            for service, (_, settings) in processes.settings.items():
+                expected = config.get("Reportes__Fuente") if service == "Reporting" else None
+                self.assertEqual(settings.get("reportes__fuente"), expected)
             self.assertEqual(self.request("/health/ready", 200), {"status": "ready"})
             contract = self.request("/openapi/v1.json", 200)
             self.assertNotIn("/api/v1/ejemplos/requerimientos/{id}", contract["paths"])

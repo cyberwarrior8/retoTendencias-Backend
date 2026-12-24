@@ -15,8 +15,11 @@ var backends = routes.Keys.Select(name => new Backend(name, builder.Configuratio
 builder.Services.AddHttpForwarder();
 builder.Services.AddSingleton(_ => new HttpMessageInvoker(new SocketsHttpHandler
 {
-    UseProxy = false, UseCookies = false, AllowAutoRedirect = false,
-    ConnectTimeout = TimeSpan.FromSeconds(3), PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    UseProxy = false,
+    UseCookies = false,
+    AllowAutoRedirect = false,
+    ConnectTimeout = TimeSpan.FromSeconds(3),
+    PooledConnectionLifetime = TimeSpan.FromMinutes(2)
 }));
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 {
@@ -36,8 +39,12 @@ app.MapGet("/health/ready", async (HttpContext context, HttpMessageInvoker clien
         ? Results.Ok(new { status = "ready" })
         : Results.Json(new
         {
-            status = 503, title = "Dependencias locales no disponibles", code = "DEPENDENCY_UNAVAILABLE",
-            services = failed, correlationId = Trace(context), type = "https://tools.ietf.org/html/rfc9110#section-15.6.4"
+            status = 503,
+            title = "Dependencias locales no disponibles",
+            code = "DEPENDENCY_UNAVAILABLE",
+            services = failed,
+            correlationId = Trace(context),
+            type = "https://tools.ietf.org/html/rfc9110#section-15.6.4"
         }, statusCode: 503, contentType: "application/problem+json");
 });
 if (app.Environment.IsDevelopment())
