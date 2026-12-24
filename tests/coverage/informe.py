@@ -12,7 +12,7 @@ REFERENCE = "cb16f321ecf52676c220387d86d7db6b1b350a9b"
 GROUPS = {
     "operacional": "operacional",
     "reportes": "exportaciones indicadores imagen_minio documentos auditoria parciales publicacion qa_presupuesto contract",
-    "identidad": "instituciones usuarios organizacion permisos controls oidc periodos presupuesto catalogo",
+    "identidad": "instituciones usuarios organizacion permisos controls oidc periodos presupuesto catalogo esquemas",
     "edicion": "cabeceras lineas importaciones envio envio_techos",
     "aprobacion": "aprobacion_presupuesto area qa_aprobacion resoluciones",
     "plan": "avisos consolidacion dgcp versiones",
