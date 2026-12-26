@@ -17,12 +17,19 @@ class Procesos(EscenarioCompras):
     def check_flow(self, db):
         self.assertEqual(self.lineas(), [])
         version, published = self.publicar_dos()
+        # UX-03. El mismo identificador en otra institución pertenece a un año diferente.
+        fiscal_id, year = self.draft["ejercicioId"], self.draft["anio"]
+        self.assertNotEqual(fiscal_id, year)
+        other_year = 2027 if year != 2027 else 2028
+        db.sql(f"""INSERT INTO pacc.ejercicio(tenant_id,ejercicio_id,anio,moneda)
+                   VALUES (202,{fiscal_id},{other_year},'DOP')""")
         rows = self.lineas()
         self.assertEqual((len(rows), sum(r["origenes"] for r in rows)), (7, 8))
         self.assertEqual(sum(Decimal(r["importe"]) for r in rows), Decimal("50.06"))
         groups = {g["grupoId"]: g for g in version["grupos"]}
         self.assertCountEqual([r["grupoId"] for r in rows], groups.keys())
         for row in rows:
+            self.assertEqual((row["ejercicioId"], row["anio"]), (fiscal_id, year))
             source = groups[row["grupoId"]]
             for field in ("departamentoId", "trimestre", "codigoUnspsc", "rubro", "codigoUnidad",
                           "codigoAuxiliar", "moneda", "importe"):
@@ -140,7 +147,7 @@ class Procesos(EscenarioCompras):
         self.assertGreater(result["expedienteId"], 0)
         self.assertTrue(result["creado"])
         self.assertEqual(result["numero"], f"PC-{result['procesoId']}")
-        for key in ("ejercicioId", "periodoId", "versionId", "grupoId", "moneda", "importe"):
+        for key in ("anio", "ejercicioId", "periodoId", "versionId", "grupoId", "moneda", "importe"):
             self.assertEqual(result[key], line[key])
         self.assertEqual((result["estado"], result["revision"]), ("iniciado", 1))
         self.assertEqual((result["modalidad"], result["referenciaOperacion"]),

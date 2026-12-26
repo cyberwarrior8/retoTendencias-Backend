@@ -16834,7 +16834,8 @@
           "elegible",
           "bloqueo",
           "origenes",
-          "procesosActivos"
+          "procesosActivos",
+          "anio"
         ],
         "type": "object",
         "properties": {
@@ -16943,6 +16944,14 @@
               ],
               "format": "int64"
             }
+          },
+          "anio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -17843,7 +17852,8 @@
           "moneda",
           "importe",
           "referenciaOperacion",
-          "creado"
+          "creado",
+          "anio"
         ],
         "type": "object",
         "properties": {
@@ -17925,6 +17935,14 @@
           "creado": {
             "type": "string",
             "format": "date-time"
+          },
+          "anio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
