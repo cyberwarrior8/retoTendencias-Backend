@@ -27,4 +27,5 @@ public sealed record NuevoTecho(string Moneda, string Nivel, string Monto,
 public sealed record CambioTecho(string Moneda, string Monto, long RevisionEsperada);
 
 public sealed record Techo(long EjercicioId, string Moneda, string Nivel, long? DepartamentoId, long? ProyectoId,
-    long? FuenteId, long? TechoId, long? Revision, string? Monto, string? Disponible, string Condicion);
+    long? FuenteId, long? TechoId, long? Revision, string? Monto, string? Disponible, string Condicion,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SinParticipacion = null);

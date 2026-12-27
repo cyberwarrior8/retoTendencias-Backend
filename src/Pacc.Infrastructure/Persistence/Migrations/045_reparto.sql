@@ -8,12 +8,36 @@ ALTER TABLE pacc.techo DROP CONSTRAINT techo_check1,
         OR (nivel='PARTICIPACION' AND departamento_id IS NOT NULL AND proyecto_id IS NOT NULL AND fuente_id IS NULL)
     );
 
+-- En 008 el general podía crearse después de la primera reserva por fuente.
+-- El histórico sigue en operacion_presupuestaria. Si ya excede el techo, congelar el saldo a cero.
+WITH consumos AS (
+    SELECT tenant_id,ejercicio_id,moneda,proyecto_id,sum(monto) AS total
+    FROM pacc.operacion_presupuestaria WHERE proyecto_id IS NOT NULL
+    GROUP BY tenant_id,ejercicio_id,moneda,proyecto_id
+)
+UPDATE pacc.techo t SET reservado=least(t.monto,c.total)
+FROM consumos c WHERE (t.tenant_id,t.ejercicio_id,t.moneda,t.proyecto_id)
+    =(c.tenant_id,c.ejercicio_id,c.moneda,c.proyecto_id)
+    AND t.nivel='PROYECTO' AND t.fuente_id IS NULL AND t.reservado<least(t.monto,c.total);
+
+-- Apartar las reservas que todavía no tienen una participación configurada.
+CREATE VIEW pacc.reservas_sin_participacion WITH (security_invoker=true) AS
+SELECT o.tenant_id,o.ejercicio_id,o.moneda,o.departamento_id,o.proyecto_id,sum(o.monto) AS total
+FROM pacc.operacion_presupuestaria o
+WHERE o.proyecto_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM pacc.techo t
+    WHERE t.nivel='PARTICIPACION' AND t.tenant_id=o.tenant_id AND t.ejercicio_id=o.ejercicio_id
+        AND t.moneda=o.moneda AND t.departamento_id=o.departamento_id AND t.proyecto_id=o.proyecto_id
+)
+GROUP BY o.tenant_id,o.ejercicio_id,o.moneda,o.departamento_id,o.proyecto_id;
+GRANT SELECT ON pacc.reservas_sin_participacion TO pacc_app;
+
 -- Al regularizar un proyecto anterior, reconocer sus operaciones sin generar una segunda reserva.
 CREATE FUNCTION pacc.saldo_inicial_techo() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
     IF NEW.nivel='PARTICIPACION' OR (NEW.nivel='PROYECTO' AND NEW.fuente_id IS NULL) THEN
-        SELECT coalesce(sum(o.monto),0.00) INTO NEW.reservado
+        SELECT greatest(NEW.reservado,coalesce(sum(o.monto),0.00)) INTO NEW.reservado
         FROM pacc.operacion_presupuestaria o
         WHERE o.tenant_id=NEW.tenant_id AND o.ejercicio_id=NEW.ejercicio_id
           AND o.moneda=NEW.moneda AND o.proyecto_id=NEW.proyecto_id
@@ -22,7 +46,7 @@ BEGIN
     RETURN NEW;
 END $$;
 -- Se ejecuta después de validar, que prohíbe introducir una reserva inicial desde el cliente.
-CREATE TRIGGER verificar_saldo_inicial BEFORE INSERT ON pacc.techo
+CREATE TRIGGER verificar_saldo_inicial BEFORE INSERT OR UPDATE OF monto ON pacc.techo
     FOR EACH ROW EXECUTE FUNCTION pacc.saldo_inicial_techo();
 
 CREATE FUNCTION pacc.validar_reparto() RETURNS trigger
@@ -39,11 +63,9 @@ DECLARE
     maximo numeric;
     minimo numeric := 0;
 BEGIN
-    -- Un bloqueo común por ejercicio serializa incluso dos altas con claves distintas.
+    -- Las asignaciones se serializan entre sí sin competir por el bloqueo fiscal de las aprobaciones.
     -- La consulta posterior ve las asignaciones confirmadas durante la espera.
-    PERFORM FROM pacc.ejercicio e WHERE e.tenant_id=NEW.tenant_id AND e.ejercicio_id=NEW.ejercicio_id
-        AND e.moneda=NEW.moneda FOR NO KEY UPDATE;
-    IF NOT FOUND THEN RAISE foreign_key_violation; END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('reparto/'||NEW.tenant_id||'/'||NEW.ejercicio_id,0));
     SELECT max(monto) FILTER (WHERE nivel='INSTITUCIONAL'),
            max(monto) FILTER (WHERE nivel='DEPARTAMENTAL' AND departamento_id=NEW.departamento_id),
            max(monto) FILTER (WHERE nivel='PROYECTO' AND proyecto_id=NEW.proyecto_id AND fuente_id IS NULL),
@@ -59,9 +81,21 @@ BEGIN
       WHERE t.tenant_id=NEW.tenant_id AND t.ejercicio_id=NEW.ejercicio_id AND t.moneda=NEW.moneda
         AND t.techo_id<>NEW.techo_id;
 
+    IF NEW.nivel IN ('DEPARTAMENTAL','PARTICIPACION','PROYECTO') THEN
+        SELECT participaciones_departamento + coalesce(sum(total) FILTER (WHERE departamento_id=NEW.departamento_id),0),
+               participaciones_proyecto + coalesce(sum(total) FILTER (WHERE proyecto_id=NEW.proyecto_id),0)
+        INTO participaciones_departamento,participaciones_proyecto
+        FROM pacc.reservas_sin_participacion
+        WHERE tenant_id=NEW.tenant_id AND ejercicio_id=NEW.ejercicio_id AND moneda=NEW.moneda;
+    END IF;
     IF NEW.nivel='INSTITUCIONAL' THEN
-        minimo := greatest(departamentos,mayor_proyecto);
-    ELSIF institucional IS NULL THEN
+        SELECT greatest(departamentos,mayor_proyecto,coalesce(max(s.total),0)) INTO minimo
+        FROM (
+            SELECT sum(t.monto) AS total FROM pacc.techo t
+            WHERE t.tenant_id=NEW.tenant_id AND t.ejercicio_id=NEW.ejercicio_id AND t.moneda=NEW.moneda
+              AND t.nivel='PROYECTO' AND t.fuente_id IS NOT NULL GROUP BY t.proyecto_id
+        ) s;
+    ELSIF institucional IS NULL AND (TG_OP='INSERT' OR NEW.monto>=OLD.monto) THEN
         RAISE EXCEPTION 'Configure primero el techo institucional del ejercicio.' USING ERRCODE='PB003';
     ELSIF NEW.nivel='DEPARTAMENTAL' THEN
         maximo := institucional-departamentos;
@@ -74,8 +108,8 @@ BEGIN
             RAISE EXCEPTION 'Configure los techos del departamento y del proyecto antes de repartir.'
                 USING ERRCODE='PB003';
         END IF;
-        maximo := least(departamental-participaciones_departamento,
-                        proyecto-participaciones_proyecto,institucional);
+        maximo := least(least(departamental,institucional)-participaciones_departamento,
+                        least(proyecto,institucional)-participaciones_proyecto);
     ELSE
         IF proyecto IS NULL THEN
             IF TG_OP='INSERT' OR NEW.monto>=OLD.monto THEN

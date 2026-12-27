@@ -197,6 +197,57 @@ class Presupuesto(unittest.TestCase):
 
 
 class Reparto(unittest.TestCase):
+    def test_saldos_anteriores_y_jerarquia_incompleta(self):
+        ddl = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
+        with database() as db:
+            def apply(suffix):
+                script = (ddl / f"045_reparto{suffix}.sql").read_text(encoding="utf8")
+                db.sql("BEGIN;\n" + script + "\nCOMMIT;")
+            apply(".down")
+            for fixture in ("clasificadores", "reservas_requerimientos"):
+                db.sql((ROOT / f"tests/Fixtures/{fixture}.sql").read_text(encoding="utf8"))
+            ctx = """SET pacc.tenant_id='101'; SET pacc.sujeto='presupuesto';
+                     SET pacc.correlacion='anterior'; SET pacc.ip='127.0.0.1';"""
+            create = """INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,
+                proyecto_id,fuente_id,monto,sujeto) VALUES"""
+            for tenant, year, dept, cap in [(101, 1001, 11, 100), (202, 2001, 22, 40)]:
+                scope = f"WHERE tenant_id={tenant} AND ejercicio_id={year}"
+                p = db.sql("SELECT proyecto_id FROM pacc.proyecto " + scope)
+                f = db.sql("SELECT fuente_id FROM pacc.fuente " + scope)
+                db.sql(ctx.replace("101", str(tenant)) + create + f"""
+                    ({tenant},{year},'DOP','INSTITUCIONAL',NULL,NULL,NULL,200,'presupuesto'),
+                    ({tenant},{year},'DOP','DEPARTAMENTAL',{dept},NULL,NULL,90,'presupuesto'),
+                    ({tenant},{year},'DOP','PROYECTO',NULL,{p},{f},60,'presupuesto');
+                    SELECT pacc.reservar_presupuesto({tenant},{year},'DOP',{dept},{p},{f},
+                        'REQ-1',1,60,'previa','presupuesto');""" + create + f"""
+                    ({tenant},{year},'DOP','PROYECTO',NULL,{p},NULL,{cap},'presupuesto');""")
+            project = db.sql("SELECT proyecto_id FROM pacc.proyecto WHERE tenant_id=101 AND ejercicio_id=1001")
+            source = db.sql("INSERT INTO pacc.fuente(tenant_id,ejercicio_id,codigo,nombre) "
+                            "VALUES (101,1001,'F-2','Segunda') RETURNING fuente_id")
+            db.sql(ctx + create + f"""
+                (101,1001,'DOP','PROYECTO',NULL,{project},{source},60,'presupuesto'),
+                (101,1002,'DOP','DEPARTAMENTAL',11,NULL,NULL,150,'presupuesto');""")
+            apply("")
+            general = " WHERE nivel='PROYECTO' AND fuente_id IS NULL"
+            self.assertEqual(db.sql("SELECT reservado,disponible FROM pacc.techo" + general +
+                                    " ORDER BY tenant_id"), "60.00|40.00\n40.00|0.00")
+            self.assertEqual(db.sql(ctx + "SELECT sum(total) FROM pacc.reservas_sin_participacion", "pacc_app"), "60.00")
+            db.sql(ctx + """DO $$ BEGIN
+                UPDATE pacc.techo SET monto=100,revision=revision+1 WHERE ejercicio_id=1001 AND nivel='INSTITUCIONAL';
+                RAISE EXCEPTION 'No se tuvo en cuenta la suma de fuentes';
+            EXCEPTION WHEN SQLSTATE 'PB003' THEN NULL; END $$;
+            UPDATE pacc.techo SET monto=100,revision=revision+1 WHERE ejercicio_id=1002;
+            """ + create + """ (101,1002,'DOP','INSTITUCIONAL',NULL,NULL,NULL,100,'presupuesto');""", "pacc_app")
+            db.sql(ctx + create + f""" (101,1001,'DOP','DEPARTAMENTAL',12,NULL,NULL,100,'presupuesto');
+                DO $$ BEGIN """ + create + f"""
+                (101,1001,'DOP','PARTICIPACION',12,{project},NULL,100,'presupuesto');
+                RAISE EXCEPTION 'Se reasignó una reserva anterior';
+                EXCEPTION WHEN SQLSTATE 'PB003' THEN NULL; END $$;""", "pacc_app")
+            db.sql(ctx.replace("101", "202") + "UPDATE pacc.techo SET monto=75,revision=revision+1" +
+                   general, "pacc_app")
+            self.assertEqual(db.sql("SELECT reservado,disponible FROM pacc.techo" + general +
+                                    " AND tenant_id=202"), "60.00|15.00")
+
     def test_regularizar_sin_duplicar_reservas(self):
         migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         with database() as db:

@@ -19968,6 +19968,12 @@
           },
           "condicion": {
             "type": "string"
+          },
+          "sinParticipacion": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
