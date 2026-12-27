@@ -1,6 +1,7 @@
 "use strict";
 
-(() => {
+// Cargar el script antes del formulario y enlazar los campos cuando el documento esté completo.
+document.addEventListener("DOMContentLoaded", () => {
   const byId = id => document.getElementById(id);
   const main = document.querySelector("main");
   const form = byId("kc-form-login");
@@ -182,4 +183,4 @@
     HTMLFormElement.prototype.submit.call(form);
   });
   update();
-})();
+}, { once: true });
