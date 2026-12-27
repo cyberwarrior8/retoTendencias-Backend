@@ -138,11 +138,15 @@ class Permisos(unittest.TestCase):
         self.assertEqual(self.request(SESSION, user="b"), session_b)
         self.assertEqual(db.sql("SELECT revision FROM pacc.usuario WHERE tenant_id=202"), revision_b)
         self.assertEqual(self.request(different), another)
+        invitation = {"rol": "consultor", "permisos": read, "revisionEsperada": another["revision"]}
+        for actor in ("a", "b", "platform"):
+            self.request(different + "/acceso-inicial", 403, invitation, "PUT", user=actor)
         # El administrador de departamento conserva gestión de usuarios, pero no delegación.
         admin = next(record for record in directory["miembros"] if record["rol"] == "administrador")
         admin["departamentoId"] = 11
         grants.write_text(json.dumps(directory))
         assign(removed, "consultor", read, 403)
+        self.request(different + "/acceso-inicial", 403, invitation, "PUT")
         self.assertEqual(self.request(target), removed)
         events = json.loads(db.sql("""SELECT json_agg(a ORDER BY evento_id) FROM pacc.evento_auditoria a
                                     WHERE entidad='permisos'"""))

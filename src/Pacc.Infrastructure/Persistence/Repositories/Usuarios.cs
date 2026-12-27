@@ -29,9 +29,18 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
         }, ct);
 
     public Task<Usuario> AsignarAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct) =>
+        GuardarPermisosAsync(actor, id, asignacion, inicial: false, ct);
+
+    public Task<Usuario> EditarAccesoInicialAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct) =>
+        GuardarPermisosAsync(actor, id, asignacion, inicial: true, ct);
+
+    private Task<Usuario> GuardarPermisosAsync(SesionAutorizada actor, long id, AsignacionRol asignacion,
+        bool inicial, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>
         {
-            await using var cmd = new NpgsqlCommand("SELECT pacc.asignar_permisos($1,$2,$3,$4,$5,$6)", c, tx);
+            var sql = inicial ? "SELECT pacc.editar_acceso_inicial($1,$2,$3,$4,$5,$6)"
+                : "SELECT pacc.asignar_permisos($1,$2,$3,$4,$5,$6)";
+            await using var cmd = new NpgsqlCommand(sql, c, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(id);
             cmd.Parameters.AddWithValue(actor.Sujeto);
@@ -49,8 +58,9 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
                 {
                     "P0002" => new FalloOperacion(404),
                     "PR001" => new FalloOperacion(409),
-                    "PR002" => new FalloOperacion(409, "CUENTA_NO_DISPONIBLE", detalle:
-                        "Seleccione una cuenta activa sin acciones pendientes."),
+                    "PR002" => new FalloOperacion(409, "CUENTA_NO_DISPONIBLE", detalle: inicial
+                        ? "Seleccione una invitación enviada que aún no se haya activado."
+                        : "Seleccione una cuenta activa sin acciones pendientes."),
                     _ => PermisosInvalidos()
                 };
             }

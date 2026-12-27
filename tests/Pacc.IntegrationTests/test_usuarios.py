@@ -126,7 +126,9 @@ class Usuarios(unittest.TestCase):
                 COMMIT;
             """, "pacc_app")
             self.assertEqual(result.splitlines(), ["activo|sin_rol|0|t|t|ACCESO_SIN_ASIGNACION"] * 2)
-            db.sql("BEGIN;\n" + down + "\n" + migration.read_text(encoding="utf8") + "\nCOMMIT;")
+            edit = migrate.MIGRATIONS / "043_editar_acceso_inicial.sql"
+            db.sql("BEGIN;\n" + edit.with_suffix(".down.sql").read_text(encoding="utf8") + "\n" + down +
+                   "\n" + migration.read_text(encoding="utf8") + "\n" + edit.read_text(encoding="utf8") + "\nCOMMIT;")
             self.assertEqual(db.sql("SELECT estado,rol,revision FROM pacc.usuario WHERE emisor='ensayo'"),
                              "activo|sin_rol|3")
 
@@ -169,6 +171,18 @@ class Usuarios(unittest.TestCase):
         self.assertFalse({"emisor", "sujeto", "cuenta", "revocadoHasta"} & invited.keys())
         self.request(USERS, 409, payload, "POST")
         resource = USERS + "/" + str(invited["id"])
+        # Una invitación anterior sin selección admite asignación y retirada con el enlace original.
+        access = {"rol": "consultor", "permisos": ["usuarios.consultar"], "revisionEsperada": invited["revision"]}
+        saved = self.request(resource + "/acceso-inicial", 200, access, "PUT", offline=True)
+        self.assertEqual((saved["estado"], saved["rol"], saved["permisos"], saved["accesoInicial"]["rol"]),
+                         ("invitado", "sin_rol", [], "consultor"))
+        self.request(resource + "/acceso-inicial", 409, access, "PUT")
+        self.request(USERS + "/" + other + "/acceso-inicial", 404, access, "PUT")
+        cleared = self.request(resource + "/acceso-inicial", 200, {
+            "rol": "sin_rol", "permisos": [], "revisionEsperada": saved["revision"]}, "PUT")
+        self.assertNotIn("accesoInicial", cleared)
+        self.assertEqual(cleared["resultado"], "ACCESO_RETIRADO")
+        self.assertEqual(read(mailbox + "/api/v1/messages")["total"], 1)
         password = secrets.token_hex(24)
         change_password(browser, issuer, email, mailbox, 1, password)
 
@@ -296,10 +310,24 @@ class Usuarios(unittest.TestCase):
         self.assertEqual((pending["estado"], pending["pendiente"], pending["accesoInicial"]),
                          ("invitado", "invitar", access))
         path = USERS + "/" + str(pending["id"])
+        self.request(path + "/acceso-inicial", 409, access | {"revisionEsperada": pending["revision"]}, "PUT")
         for action in ("reintentar", "invitar"):
             pending = self.request(path + "/acciones", 200, {
                 "accion": action, "revisionEsperada": pending["revision"]}, "POST")
             self.assertEqual((pending["rol"], pending["permisos"], pending["accesoInicial"]), ("sin_rol", [], access))
+        route = path + "/acceso-inicial"
+        revision = {"revisionEsperada": pending["revision"]}
+        for role, actions in [("planificador", ["requerimientos.editar"]), ("director", ["usuarios.consultar"] * 2),
+                              ("administrador", ["usuarios.administrar"]), ("consultor", []),
+                              ("sin_rol", ["usuarios.consultar"])]:
+            self.request(route, 422, revision | {"rol": role, "permisos": actions}, "PUT")
+        self.assertEqual(self.request(path), pending)
+        revised = {"rol": "director", "permisos": ["usuarios.consultar", "requerimientos.consultar"]}
+        pending = self.request(route, 200, revision | revised, "PUT", offline=True)
+        self.assertEqual((pending["rol"], pending["permisos"], pending["accesoInicial"]), ("sin_rol", [], revised))
+        self.assertEqual(pending["revision"], revision["revisionEsperada"] + 1)
+        self.assertEqual(self.request(path), pending)
+        self.assertEqual(read(mailbox + "/api/v1/messages")["total"], 4)
         password = secrets.token_hex(24)
         change_password(browser, issuer, email, mailbox, 4, password)
         self.tokens["invitado"] = sign_in(browser, issuer, email, password)["access_token"]
@@ -307,20 +335,25 @@ class Usuarios(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             sessions = list(pool.map(lambda _: self.request(SESSION, user="invitado"), range(2)))
         for session in sessions:
-            self.assertEqual((session["rol"], session["departamentoId"]), ("consultor", 11))
-            self.assertCountEqual(session["permisos"], ["sesion.consultar", "usuarios.consultar"])
+            self.assertEqual((session["rol"], session["departamentoId"]), ("director", 11))
+            self.assertCountEqual(session["permisos"], ["sesion.consultar", *revised["permisos"]])
         active = self.request(path)
         self.assertEqual(active["revision"], pending["revision"] + 1)
         self.assertNotIn("accesoInicial", active)
+        for row in (pending, active):
+            self.request(route, 409, access | {"revisionEsperada": row["revision"]}, "PUT")
+        self.assertEqual(self.request(path), active)
         self.request(path, user="invitado")
         events = db.sql("SELECT accion FROM pacc.evento_auditoria WHERE tenant_id=101 AND entidad='permisos' "
                         f"AND clave='{pending['id']}' ORDER BY revision")
-        self.assertEqual(events.splitlines(), ["ACCESO_PREVISTO", "PERMISOS_ASIGNADOS"])
+        self.assertEqual(events.splitlines(), ["ACCESO_PREVISTO", "ACCESO_ACTUALIZADO", "PERMISOS_ASIGNADOS"])
         failed = self.request(USERS, 202, payload | {"correo": "cancelada@example.invalid"}, "POST", offline=True)
         closed = self.request(USERS + "/" + str(failed["id"]) + "/acciones", 202, {
             "accion": "desactivar", "revisionEsperada": failed["revision"]}, "POST", offline=True)
         self.assertEqual((closed["estado"], closed["rol"], closed["permisos"]), ("desactivado", "sin_rol", []))
         self.assertNotIn("accesoInicial", closed)
+        self.request(USERS + "/" + str(closed["id"]) + "/acceso-inicial", 409,
+                     access | {"revisionEsperada": closed["revision"]}, "PUT")
 
 
 if __name__ == "__main__":
