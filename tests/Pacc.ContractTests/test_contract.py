@@ -59,11 +59,19 @@ def with_report_font(overrides):
     return overrides if font is None else overrides | {"Reportes__Fuente": font}
 
 
-@contextmanager
-def server(environment, overrides=None):
+def local_url():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        return f"http://127.0.0.1:{sock.getsockname()[1]}"
+
+
+# Cada emisor desechable anuncia al tema la dirección de su primera API.
+theme_endpoints = {}
+
+
+@contextmanager
+def server(environment, overrides=None):
+    base = theme_endpoints.pop((overrides or {}).get("Oidc__Issuer"), None) or local_url()
     settings = with_report_font(overrides or {})
     if os.getenv("PACC_GATEWAY") == "1" and overrides is not None:
         sys.path.insert(0, str(ROOT / "infra"))
@@ -137,6 +145,8 @@ class Contract(unittest.TestCase):
         lookup = paths["/api/v1/acceso/institucion"]["post"]
         self.assertFalse(lookup.get("security"))
         self.assertEqual(set(lookup["responses"]), {"200", "400", "429", "503"})
+        selection = paths["/api/v1/acceso/seleccion"]["post"]
+        self.assertEqual(set(selection["responses"]), {"200", "401", "403", "503"})
         headers = {p["name"] for p in paths["/api/v1/sesion"]["get"]["parameters"] if p["in"] == "header"}
         self.assertIn("X-Pacc-Entrada", headers)
 

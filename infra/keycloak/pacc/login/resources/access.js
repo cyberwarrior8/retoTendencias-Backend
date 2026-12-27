@@ -1,0 +1,174 @@
+"use strict";
+
+(() => {
+  const byId = id => document.getElementById(id);
+  const main = document.querySelector("main");
+  const form = byId("kc-form-login");
+  const username = byId("username");
+  const password = byId("password");
+  const submit = byId("kc-login");
+  const field = byId("institution");
+  const link = document.querySelector(".entry-switch");
+  const toggle = document.querySelector('[aria-controls="password"]');
+
+  // Keycloak conserva tab_id al volver a mostrar la pantalla después de un error.
+  // Solo se conserva el contexto de navegación. Las credenciales permanecen en el formulario.
+  function portalContext() {
+    if (main.dataset.portal !== "pacc") return null;
+    const query = new URLSearchParams(location.search);
+    const tab = new URL(form.action).searchParams.get("tab_id");
+    const key = "pacc.login";
+    const remember = context => {
+      sessionStorage.setItem(key, JSON.stringify({ tab, context, expires: Date.now() + 1800000 }));
+    };
+    if (query.has("pacc_entrada")) {
+      const entry = query.get("pacc_entrada");
+      const callback = new URL(query.get("redirect_uri"));
+      if (!/^(plataforma|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(entry) ||
+          callback.pathname !== "/callback" || !["http:", "https:"].includes(callback.protocol))
+        throw new Error("Entrada inválida");
+      const route = query.get("pacc_destino") || "";
+      const context = { entry, origin: callback.origin, route: /^#[a-z0-9-]+$/.test(route) ? route : "" };
+      if (tab) remember(context);
+      return context;
+    }
+    if (!tab || !location.pathname.includes("/login-actions/")) return null;
+    const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+    if (!saved || saved.expires < Date.now() || (saved.tab !== tab && !saved.restart)) return null;
+    remember(saved.context);
+    return saved.context;
+  }
+
+  let context;
+  try {
+    context = portalContext();
+  } catch {
+    byId("description").textContent = "No se pudo recuperar el acceso. Activa el almacenamiento y vuelve al portal.";
+    form.hidden = true;
+    return;
+  }
+  if (context) byId("restart")?.addEventListener("click", () => {
+    // El reinicio explícito de Keycloak puede cambiar tab_id.
+    sessionStorage.setItem("pacc.login", JSON.stringify({ restart: true, context, expires: Date.now() + 30000 }));
+  });
+  const platform = context?.entry === "plataforma";
+  const institutional = !!context && !platform;
+  if (!institutional) byId("company").remove();
+  if (context) {
+    main.dataset.entry = platform ? "platform" : "institution";
+    document.querySelector("h1").textContent = platform ? "Acceso de plataforma" : "Acceso institucional";
+    byId("description").textContent = platform ? "Ingresa con tu cuenta de administración de plataforma."
+      : "Identifica tu institución e ingresa con tu cuenta.";
+    link.href = context.origin + (platform ? "/institucion" : "/plataforma") + context.route;
+    link.querySelector("span").textContent = platform ? "Acceso institucional" : "Acceso de plataforma";
+    link.querySelector("path").setAttribute("d", platform
+      ? "M2 9l10-6 10 6H2zm3 3v6m4.7-6v6m4.6-6v6m4.7-6v6M2 21h20"
+      : "M12 2 3.5 5v6c0 5 3.5 9 8.5 11 5-2 8.5-6 8.5-11V5L12 2Zm-3.5 10 2.4 2.5 4.8-5");
+    link.hidden = false;
+  }
+  toggle.addEventListener("click", () => {
+    const reveal = password.type === "password";
+    password.type = reveal ? "text" : "password";
+    toggle.setAttribute("aria-label", reveal ? "Ocultar contraseña" : "Mostrar contraseña");
+    byId("slash").toggleAttribute("hidden", !reveal);
+  });
+
+  let matched;
+  let current;
+  let timer;
+  let busy = false;
+  const term = () => field.value.trim();
+  function canSubmit() {
+    return !busy && (!username || !!username.value.trim()) && !!password.value &&
+      (!institutional || (matched && matched.term === term()));
+  }
+  function update() {
+    submit.disabled = !canSubmit();
+  }
+  function feedback(state, text) {
+    byId("institution-status").textContent = text;
+    byId("verified").toggleAttribute("hidden", state !== "found");
+    byId("invalid").toggleAttribute("hidden", state !== "missing");
+    byId("pending").toggleAttribute("hidden", state !== "pending");
+    field.setAttribute("aria-invalid", String(state === "missing" || state === "failed"));
+    byId("retry").hidden = state !== "failed";
+    update();
+  }
+  async function verify(name, controller, expected) {
+    try {
+      const data = { institucion: name };
+      if (expected) {
+        data.referencia = context.entry;
+        data.codigoEsperado = expected;
+      }
+      const response = await fetch(main.dataset.api + "/acceso/institucion", {
+        method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+      });
+      if (!response.ok) throw new Error();
+      const { codigo } = await response.json();
+      if (controller !== current || term() !== name) return false;
+      if (codigo === null || (expected && expected !== codigo)) {
+        matched = null;
+        feedback("missing", "Institución no encontrada. Revisa el nombre o la sigla.");
+        return false;
+      }
+      if (typeof codigo !== "string" || !/^[A-Z0-9_-]+$/.test(codigo)) throw new Error();
+      matched = { term: name, code: codigo };
+      feedback("found", "Institución verificada");
+      return true;
+    } catch {
+      if (controller === current) {
+        matched = null;
+        feedback("failed", "No se pudo consultar el directorio.");
+      }
+      return false;
+    }
+  }
+  function search() {
+    clearTimeout(timer);
+    current?.abort();
+    matched = null;
+    const name = term();
+    const controller = current = new AbortController();
+    feedback(name ? "pending" : "empty", name ? "Buscando institución…" : "");
+    if (name) timer = setTimeout(() => verify(name, controller), 320);
+  }
+  if (institutional) {
+    byId("company").hidden = false;
+    field.required = true;
+    field.addEventListener("input", search);
+    byId("retry").addEventListener("click", () => { field.focus(); search(); });
+  }
+  form.addEventListener("input", update);
+  form.addEventListener("change", update);
+  window.addEventListener("pageshow", () => {
+    busy = false;
+    if (institutional && term()) search();
+    update();
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!canSubmit()) return;
+    busy = true;
+    update();
+    if (institutional) {
+      const controller = current;
+      feedback("pending", "Comprobando institución…");
+      const ok = await verify(term(), controller, matched.code);
+      if (!ok || controller !== current) {
+        busy = false;
+        update();
+        return;
+      }
+    }
+    if (!form.reportValidity() || (username && !username.value.trim())) {
+      busy = false;
+      update();
+      return;
+    }
+    HTMLFormElement.prototype.submit.call(form);
+  });
+  update();
+})();

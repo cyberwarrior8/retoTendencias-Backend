@@ -21,9 +21,13 @@ services:
       retries: 20
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2-3@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
-    command: ["start-dev", "--import-realm"]
+    # El valor por defecto cubre también volúmenes anteriores que no importan el realm otra vez.
+    command: ["start-dev", "--import-realm", "--spi-theme--default=pacc", "--spi-theme--static-max-age=-1"]
+    environment:
+      PACC_API: http://127.0.0.1:15080/api/v1
     ports: ["127.0.0.1:18080:8080"]
     volumes:
+      - ./keycloak/pacc:/opt/keycloak/themes/pacc:ro
       - ../.local/pacc-realm.json:/opt/keycloak/data/import/pacc-realm.json:ro
       - keycloak-data:/opt/keycloak/data
   minio:

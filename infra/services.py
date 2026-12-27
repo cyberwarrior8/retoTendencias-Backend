@@ -84,7 +84,7 @@ def cluster(base, config, environment="Development"):
     common.update(DOTNET_ENVIRONMENT=environment, ASPNETCORE_ENVIRONMENT=environment,
                   NO_PROXY="127.0.0.1,localhost", Logging__LogLevel__Default="Warning")
     config = {k.lower(): v for k, v in config.items()}
-    gateway = {"Oidc__Origin": config["oidc__origin"]} if "oidc__origin" in config else {}
+    gateway = {k: v for k, v in config.items() if k in ("oidc__origin", "oidc__issuer")}
     processes = Processes(common)
     with ExitStack() as stack:
         stack.callback(processes.close)
