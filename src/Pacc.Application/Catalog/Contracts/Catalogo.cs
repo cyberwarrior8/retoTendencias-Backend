@@ -22,3 +22,8 @@ public sealed record DatosInsumo(string Codigo, string Nombre, string? Descripci
     string Estado, string VigenteDesde, string ReferenciaOperacion, long? RevisionEsperada = null);
 
 public sealed record ResultadoCatalogo(Guid ImportacionId, string ReferenciaOperacion, string Estado, RevisionInsumo[] Filas);
+
+public sealed record ReferenciaAdministrada(string Tipo, string Codigo, string Nombre, bool Activo, long Revision);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CambioReferencia(string Tipo, string Codigo, string Nombre, bool Activo, long RevisionEsperada);

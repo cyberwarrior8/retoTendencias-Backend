@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
+using Pacc.Application;
 using Pacc.Application.Catalog.Contracts;
 using Pacc.Application.Catalog.Ports;
 
@@ -57,6 +58,41 @@ public sealed class Catalogo(BaseInstitucional db) : ICatalogo
                         rows.GetInt64(12), rows.GetBoolean(11)));
             }
             return new PaginaCatalogo(fecha, vista, pagina, tamano, moneda, total, items.ToArray());
+        }, ct);
+
+    public Task<ReferenciaAdministrada[]> DirectorioAsync(long tenant, CancellationToken ct) =>
+        db.EjecutarAsync(tenant, async (cn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("""
+                SELECT 'unspsc',codigo_unspsc,nombre,activo,revision FROM pacc.unspsc WHERE tenant_id=$1
+                UNION ALL
+                SELECT 'auxiliares',codigo_auxiliar,nombre,activo,revision FROM pacc.auxiliares_presupuestarios WHERE tenant_id=$1
+                UNION ALL
+                SELECT 'unidades',codigo_unidad,nombre,activo,revision FROM pacc.unidades_medida WHERE tenant_id=$1
+                ORDER BY 1,2
+                """, cn, tx);
+            cmd.Parameters.AddWithValue(tenant);
+            await using var rows = await cmd.ExecuteReaderAsync(token);
+            List<ReferenciaAdministrada> result = [];
+            while (await rows.ReadAsync(token))
+                result.Add(new(rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetBoolean(3), rows.GetInt64(4)));
+            return result.ToArray();
+        }, ct);
+
+    public Task<ReferenciaAdministrada> GuardarReferenciaAsync(long tenant, string sujeto, CambioReferencia cambio,
+        CancellationToken ct) => db.EjecutarAsync(tenant, async (cn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("SELECT pacc.guardar_referencia($1,$2,$3,$4,$5,$6,$7)", cn, tx);
+            cmd.Parameters.AddWithValue(tenant);
+            cmd.Parameters.AddWithValue(sujeto);
+            cmd.Parameters.AddWithValue(cambio.Tipo);
+            cmd.Parameters.AddWithValue(cambio.Codigo);
+            cmd.Parameters.AddWithValue(cambio.Nombre);
+            cmd.Parameters.AddWithValue(cambio.Activo);
+            cmd.Parameters.AddWithValue(cambio.RevisionEsperada);
+            if (await cmd.ExecuteScalarAsync(token) is not long revision)
+                throw new FalloOperacion(409, "REFERENCIA_DESACTUALIZADA");
+            return new ReferenciaAdministrada(cambio.Tipo, cambio.Codigo, cambio.Nombre, cambio.Activo, revision);
         }, ct);
 
     public Task<ReferenciasCatalogo> ReferenciasAsync(long tenant, CancellationToken ct) =>
