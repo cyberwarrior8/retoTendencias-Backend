@@ -8,6 +8,7 @@ from urllib.error import URLError
 
 from escenario_aprobacion import A, ADMIN, AJENO, B, DIRECTOR, OTRO, PRESUPUESTO, EscenarioAprobacion
 from test_cabeceras import dev, operation
+from test_envio import CONTEXT
 
 NOTICES = "/api/v1/avisos"
 
@@ -30,7 +31,7 @@ class Avisos(EscenarioAprobacion):
         self.addCleanup(self.reserved.close)
         self.reserved.bind(("127.0.0.1", 0))
         self.port = self.reserved.getsockname()[1]
-        self.server_config = {"Avisos__Instituciones__0": "101", "Avisos__Instituciones__1": "202",
+        self.server_config = {"Avisos__TodasActivas": "true",
                               "Avisos__Puerto": str(self.port)}
         self.image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "mailpit"],
                                              cwd=dev.ROOT, text=True).strip()
@@ -111,12 +112,23 @@ class Avisos(EscenarioAprobacion):
         return wait_for(read)
 
     def check_flow(self, db):
+        gestion = NOTICES + "/gestion"
         self.request(ADMIN, 403, NOTICES)
+        self.request(DIRECTOR, 403, gestion)
+        self.request(B, 403, gestion)
+        self.assertEqual(self.request(ADMIN, 200, gestion), {"sinAsignar": 0, "pendientes": 0, "fallidos": 0})
         self.request(DIRECTOR, 422, NOTICES + "?limite=101")
         self.request(DIRECTOR, 422, NOTICES + "?antesDe=0")
         # El primer intento falla con el simulador apagado. El aviso ya está disponible.
         wait_for(self.smtp_refused)
+        self.asignar(None)
         route = self.enviar()
+        self.assertEqual(self.request(ADMIN, 200, gestion), {"sinAsignar": 1, "pendientes": 0, "fallidos": 0})
+        self.assertEqual(self.request(DIRECTOR, 200, NOTICES)["noLeidos"], 0)
+        self.asignar(DIRECTOR)
+        self.asignar(DIRECTOR)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "1")
+        self.assertEqual(self.request(DIRECTOR, 200, NOTICES)["noLeidos"], 1)
         rid = route.rsplit("/", 1)[1]
         [first] = self.request(DIRECTOR, 200, NOTICES)["avisos"]
         path = NOTICES + "/" + str(first["id"])
@@ -138,15 +150,19 @@ class Avisos(EscenarioAprobacion):
         self.assertNotIn(rid, str(inbox))
         read = self.request(DIRECTOR, 200, path + "/lectura", "PUT")
         self.assertTrue(read["leido"])
+        self.assertEqual(self.request(DIRECTOR, 200, NOTICES)["noLeidos"], 0)
         self.assertEqual(self.request(DIRECTOR, 200, path + "/lectura", "PUT"), read)
         self.assertEqual(self.request(DIRECTOR, 200, path), read)
         self.asignar(OTRO)
         self.request(DIRECTOR, 404, path)
         self.request(OTRO, 404, path)
+        [other] = self.request(OTRO, 200, NOTICES)["avisos"]
+        self.status(OTRO, NOTICES + "/" + str(other["id"]), "enviado")
         self.request(DIRECTOR, 404, first["enlace"])
         db.sql(f"SELECT pacc.publicar_aviso(101,{self.draft['ejercicioId']},'{rid}',3)")
-        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "1")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "2")
         self.asignar(DIRECTOR)
+        self.assertEqual(self.request(OTRO, 200, NOTICES)["noLeidos"], 0)
         self.assertEqual(self.request(DIRECTOR, 200, path), read)
         second = self.enviar()
         page = self.request(DIRECTOR, 200, NOTICES + "?limite=1")
@@ -157,7 +173,7 @@ class Avisos(EscenarioAprobacion):
         self.assertEqual(last["avisos"], [read])
         self.assertIsNone(last["siguiente"])
         self.status(DIRECTOR, NOTICES + "/" + str(latest["id"]), "enviado")
-        self.assertEqual(self.messages()["total"], 2)
+        self.assertEqual(self.messages()["total"], 3)
 
         # La aprobación permanece confirmada aunque se agoten los reintentos.
         self.stop_mail()
@@ -175,7 +191,8 @@ class Avisos(EscenarioAprobacion):
             WHERE tenant_id=101 AND aviso_id={notice['id']} AND causa='SMTP_NO_DISPONIBLE'"""),
             "fallido,fallido,agotado")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='AprobarArea'"), "1")
-        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "3")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "4")
+        self.assertEqual(self.request(ADMIN, 200, gestion)["fallidos"], 1)
         self.start_mail()
         observe = operation({"accion": "Observar", "revisionEsperada": 4, "motivo": "Explicar precio de referencia"})
         self.request(PRESUPUESTO, 200, route + "/acciones", "POST", observe)
@@ -191,7 +208,7 @@ class Avisos(EscenarioAprobacion):
         db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT fallo CHECK (accion<>'Rechazar') NOT VALID")
         self.request(DIRECTOR, 503, second + "/acciones", "POST",
                      operation({"accion": "Rechazar", "revisionEsperada": 3, "motivo": "Prueba"}))
-        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "4")
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "5")
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT fallo")
 
         # El destinatario que realizó el último envío recibe también el resultado presupuestario.
@@ -206,7 +223,24 @@ class Avisos(EscenarioAprobacion):
         self.status(A, NOTICES + "/" + str(final["id"]), "enviado")
         self.assertEqual(self.messages()["total"], 3)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_aviso"), "6")
-        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "6")
+        self.asignar(OTRO)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "7")
+        # Revocar y restituir la facultad de decisión con una etapa abierta.
+        uid = self.users[OTRO]
+        def grant(permissions):
+            user = self.request(ADMIN, 200, f"/api/v1/usuarios/{uid}")
+            self.request(ADMIN, 200, f"/api/v1/usuarios/{uid}/permisos", "PUT",
+                         {"rol": "director", "revisionEsperada": user["revision"], "permisos": permissions})
+        grant([p for p in self.grants["director"] if p != "aprobaciones.aprobar_area"])
+        db.sql(CONTEXT + """UPDATE pacc.techo SET monto=40.06,revision=revision+1
+                            WHERE tenant_id=101 AND fuente_id IS NOT NULL""")
+        self.enviar()
+        self.assertEqual(self.request(ADMIN, 200, gestion)["sinAsignar"], 1)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "7")
+        grant(self.grants["director"])
+        self.assertEqual(self.request(ADMIN, 200, gestion)["sinAsignar"], 0)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "8")
+        self.assertEqual(self.request(OTRO, 200, NOTICES)["noLeidos"], 2)
 
 
 if __name__ == "__main__":

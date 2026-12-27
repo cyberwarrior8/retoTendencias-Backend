@@ -16,6 +16,14 @@ public sealed class ConsultarAvisos(IAvisos repo)
             actor.Exigir("aprobaciones.consultar", actor.TenantId, actor.DepartamentoId);
     }
 
+    public Task<GestionAvisos> GestionAsync(SesionAutorizada actor, CancellationToken ct)
+    {
+        if (actor.TenantId <= 0 || actor.DepartamentoId is not null || actor.Rol != "administrador" ||
+            !actor.Permisos.Contains("organizacion.administrar"))
+            throw new FalloOperacion(403);
+        return repo.GestionAsync(actor.TenantId, ct);
+    }
+
     public Task<PaginaAvisos> ListarAsync(SesionAutorizada actor, long? antesDe, int? limite, CancellationToken ct)
     {
         Exigir(actor);

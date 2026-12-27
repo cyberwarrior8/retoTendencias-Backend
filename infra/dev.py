@@ -181,7 +181,7 @@ def main():
 def service_config(values):
     config = {
         "PaccLocalPassword": values["PG_APP"], "LocalProbes": "true",
-        "Avisos__Instituciones__0": "101", "Avisos__Instituciones__1": "202",
+        "Avisos__TodasActivas": "true",
         "Oidc__Issuer": "http://127.0.0.1:18080/realms/pacc",
         "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
         "Oidc__UsersSecret": values["OIDC_USERS"], "Oidc__Origin": "http://localhost:5173",

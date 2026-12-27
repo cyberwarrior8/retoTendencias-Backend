@@ -7,7 +7,7 @@ using Pacc.Application.Notifications.Ports;
 
 namespace Pacc.Infrastructure.Persistence.Repositories;
 
-public sealed class Avisos(BaseInstitucional db) : IAvisos, IEntregas
+public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvisos, IEntregas
 {
     private const string Ambito = """
         n.tenant_id=$1 AND u.sujeto=$2 AND n.perfil=$3
@@ -16,11 +16,56 @@ public sealed class Avisos(BaseInstitucional db) : IAvisos, IEntregas
           AND pacc.aviso_vigente(n)
         """;
 
+    public async Task<long[]> ActivasAsync(CancellationToken ct)
+    {
+        // Solo el simulador local opta por incluir todas las instituciones activas.
+        await using var cn = await source.OpenConnectionAsync(ct);
+        await using var tx = await cn.BeginTransactionAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT set_config('pacc.tenant_id','0',true);
+            SELECT tenant_id FROM pacc.instituciones_visibles(NULL) WHERE activa
+            """, cn, tx);
+        await using var row = await cmd.ExecuteReaderAsync(ct);
+        await row.NextResultAsync(ct);
+        var ids = new List<long>();
+        while (await row.ReadAsync(ct))
+            ids.Add(row.GetInt64(0));
+        return ids.ToArray();
+    }
+
+    public Task<GestionAvisos> GestionAsync(long tenantId, CancellationToken ct) =>
+        db.EjecutarAsync(tenantId, async (cn, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("SELECT * FROM pacc.gestion_avisos($1)", cn, tx);
+            cmd.Parameters.AddWithValue(tenantId);
+            await using var row = await cmd.ExecuteReaderAsync(token);
+            await row.ReadAsync(token);
+            return new GestionAvisos(row.GetInt32(0), row.GetInt32(1), row.GetInt32(2));
+        }, ct);
+
+    public Task ReconciliarAsync(long tenantId, CancellationToken ct) =>
+        db.EjecutarAsync(tenantId, (cn, tx, token) => Reconciliar(cn, tx, tenantId, token), ct);
+
+    private static async Task<int> Reconciliar(NpgsqlConnection cn, NpgsqlTransaction tx, long tenantId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT pacc.reconciliar_avisos($1)", cn, tx);
+        cmd.Parameters.AddWithValue(tenantId);
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public Task<PaginaAvisos> ListarAsync(SesionAutorizada actor, long? antesDe, int limite, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
+            await Reconciliar(cn, tx, actor.TenantId, token);
+            await using var cmd = new NpgsqlCommand($"""
+                SELECT count(*)::int FROM pacc.aviso n JOIN pacc.usuario u USING (tenant_id,usuario_id)
+                WHERE {Ambito} AND n.leido IS NULL
+                """, cn, tx);
+            Parametros(cmd, actor);
+            var noLeidos = (int)(await cmd.ExecuteScalarAsync(token))!;
             var items = await Consultar(cn, tx, actor, null, antesDe, limite + 1, token);
-            return items.Length <= limite ? new PaginaAvisos(items, null) : new(items[..limite], items[limite - 1].Id);
+            return items.Length <= limite ? new PaginaAvisos(items, null, noLeidos)
+                : new(items[..limite], items[limite - 1].Id, noLeidos);
         }, ct);
 
     public Task<Aviso> ConsultarAsync(SesionAutorizada actor, long id, bool marcar, CancellationToken ct) =>
