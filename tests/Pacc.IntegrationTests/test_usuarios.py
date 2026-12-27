@@ -104,9 +104,11 @@ class Usuarios(unittest.TestCase):
                 INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,estado,pendiente,
                     resultado,actor,rol_inicial,permisos_iniciales)
                 VALUES (101,'Ensayo','matriz@example.invalid',11,'ensayo','invitado','invitar',
-                    'IDP_PENDIENTE','admin','consultor',ARRAY['usuarios.consultar','catalogo.consultar']);
+                    'IDP_PENDIENTE','admin','consultor',ARRAY['usuarios.consultar','catalogo.consultar']),
+                    (101,'Otro alcance','ambito@example.invalid',11,'alcance','invitado','invitar',
+                    'IDP_PENDIENTE','admin','planificador',ARRAY['requerimientos.consultar']);
                 UPDATE pacc.usuario SET pendiente=NULL,sujeto='nuevo',revision=revision+1,
-                    resultado='INVITACION_ENVIADA' WHERE emisor='ensayo';
+                    resultado='INVITACION_ENVIADA' WHERE emisor IN ('ensayo','alcance');
                 COMMIT;
             """, "pacc_app")
             with self.assertRaises(subprocess.CalledProcessError):
@@ -115,12 +117,15 @@ class Usuarios(unittest.TestCase):
                              "institucion_101.usuario|consultor")
             db.sql("UPDATE pacc.rol_delegable SET permisos=array_remove(permisos,'catalogo.consultar') "
                    "WHERE rol='consultor'")
+            self.assertEqual(db.sql("SELECT ambito_inicial FROM pacc.usuario WHERE emisor='alcance'"), "departamento")
+            db.sql("UPDATE pacc.rol_delegable SET ambito='institucion' WHERE rol='planificador'")
             result = db.sql(context + """
                 UPDATE pacc.usuario SET estado='activo',revision=revision+1,actor='nuevo',resultado='ACCESO_ACTIVADO'
-                WHERE emisor='ensayo' RETURNING estado,rol,cardinality(permisos),rol_inicial IS NULL,resultado;
+                WHERE emisor IN ('ensayo','alcance')
+                RETURNING estado,rol,cardinality(permisos),rol_inicial IS NULL,ambito_inicial IS NULL,resultado;
                 COMMIT;
             """, "pacc_app")
-            self.assertEqual(result, "activo|sin_rol|0|t|ACCESO_SIN_ASIGNACION")
+            self.assertEqual(result.splitlines(), ["activo|sin_rol|0|t|t|ACCESO_SIN_ASIGNACION"] * 2)
             db.sql("BEGIN;\n" + down + "\n" + migration.read_text(encoding="utf8") + "\nCOMMIT;")
             self.assertEqual(db.sql("SELECT estado,rol,revision FROM pacc.usuario WHERE emisor='ensayo'"),
                              "activo|sin_rol|3")

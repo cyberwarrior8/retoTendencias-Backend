@@ -8,4 +8,5 @@ BEGIN
 END $$;
 DROP TRIGGER acceso_inicial ON pacc.usuario;
 DROP FUNCTION pacc.aplicar_acceso_inicial();
-ALTER TABLE pacc.usuario DROP CONSTRAINT acceso_inicial_pendiente, DROP COLUMN rol_inicial, DROP COLUMN permisos_iniciales;
+ALTER TABLE pacc.usuario DROP CONSTRAINT acceso_inicial_pendiente, DROP COLUMN rol_inicial,
+    DROP COLUMN ambito_inicial, DROP COLUMN permisos_iniciales;
