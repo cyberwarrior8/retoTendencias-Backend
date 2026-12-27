@@ -1363,7 +1363,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AsignacionRol"
+                "$ref": "#/components/schemas/EdicionAccesoInicial"
               }
             }
           },
@@ -15880,6 +15880,41 @@
             "format": "int64"
           }
         }
+      },
+      "EdicionAccesoInicial": {
+        "required": [
+          "rol",
+          "permisos",
+          "revisionEsperada",
+          "ambitoEsperado"
+        ],
+        "type": "object",
+        "properties": {
+          "rol": {
+            "type": "string"
+          },
+          "permisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "revisionEsperada": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "ambitoEsperado": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "EdicionUsuario": {
         "required": [

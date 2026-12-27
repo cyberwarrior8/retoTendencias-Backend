@@ -138,7 +138,7 @@ class Permisos(unittest.TestCase):
         self.assertEqual(self.request(SESSION, user="b"), session_b)
         self.assertEqual(db.sql("SELECT revision FROM pacc.usuario WHERE tenant_id=202"), revision_b)
         self.assertEqual(self.request(different), another)
-        invitation = {"rol": "consultor", "permisos": read, "revisionEsperada": another["revision"]}
+        invitation = {"rol": "consultor", "permisos": read, "ambitoEsperado": "departamento", "revisionEsperada": another["revision"]}
         for actor in ("a", "b", "platform"):
             self.request(different + "/acceso-inicial", 403, invitation, "PUT", user=actor)
         # El administrador de departamento conserva gestión de usuarios, pero no delegación.

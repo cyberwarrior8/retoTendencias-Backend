@@ -29,16 +29,17 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
         }, ct);
 
     public Task<Usuario> AsignarAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct) =>
-        GuardarPermisosAsync(actor, id, asignacion, inicial: false, ct);
+        GuardarPermisosAsync(actor, id, asignacion, inicial: false, ambitoEsperado: null, ct);
 
-    public Task<Usuario> EditarAccesoInicialAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct) =>
-        GuardarPermisosAsync(actor, id, asignacion, inicial: true, ct);
+    public Task<Usuario> EditarAccesoInicialAsync(SesionAutorizada actor, long id, AsignacionRol asignacion,
+        string? ambitoEsperado, CancellationToken ct) =>
+        GuardarPermisosAsync(actor, id, asignacion, inicial: true, ambitoEsperado, ct);
 
     private Task<Usuario> GuardarPermisosAsync(SesionAutorizada actor, long id, AsignacionRol asignacion,
-        bool inicial, CancellationToken ct) =>
+        bool inicial, string? ambitoEsperado, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>
         {
-            var sql = inicial ? "SELECT pacc.editar_acceso_inicial($1,$2,$3,$4,$5,$6)"
+            var sql = inicial ? "SELECT pacc.editar_acceso_inicial($1,$2,$3,$4,$5,$6,$7)"
                 : "SELECT pacc.asignar_permisos($1,$2,$3,$4,$5,$6)";
             await using var cmd = new NpgsqlCommand(sql, c, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
@@ -47,6 +48,7 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
             cmd.Parameters.AddWithValue(asignacion.RevisionEsperada);
             cmd.Parameters.AddWithValue(asignacion.Rol);
             cmd.Parameters.AddWithValue(asignacion.Permisos);
+            if (inicial) cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)ambitoEsperado ?? DBNull.Value);
             try
             {
                 await cmd.ExecuteNonQueryAsync(token);

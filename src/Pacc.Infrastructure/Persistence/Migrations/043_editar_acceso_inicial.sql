@@ -1,6 +1,6 @@
 -- RF-002 y RF-003. Una edición de la invitación nunca modifica los permisos efectivos.
 CREATE FUNCTION pacc.editar_acceso_inicial(
-    institucion bigint, objetivo bigint, operador text, esperada bigint, perfil text, acciones text[]
+    institucion bigint, objetivo bigint, operador text, esperada bigint, perfil text, acciones text[], ambito_esperado text
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
     anterior pacc.usuario;
@@ -31,7 +31,7 @@ BEGIN
         previo := jsonb_build_object('rol',anterior.rol_inicial,'permisos',anterior.permisos_iniciales,
             'ambito',anterior.ambito_inicial,'departamentoId',anterior.departamento_id);
     END IF;
-    IF perfil='sin_rol' AND acciones IS NOT DISTINCT FROM ARRAY[]::text[] THEN
+    IF perfil='sin_rol' AND ambito_esperado IS NULL AND acciones IS NOT DISTINCT FROM ARRAY[]::text[] THEN
         IF previo IS NULL THEN
             RAISE EXCEPTION 'No hay acceso previsto' USING ERRCODE='PR002';
         END IF;
@@ -48,6 +48,9 @@ BEGIN
         IF NOT FOUND THEN
             RAISE EXCEPTION 'Acceso inicial no delegable' USING ERRCODE='PR003';
         END IF;
+        IF alcance IS DISTINCT FROM ambito_esperado THEN
+            RAISE EXCEPTION 'El alcance del rol cambió' USING ERRCODE='PR001';
+        END IF;
         evento := CASE WHEN previo IS NULL THEN 'ACCESO_PREVISTO' ELSE 'ACCESO_ACTUALIZADO' END;
         nuevo := jsonb_build_object('rol',perfil,'permisos',acciones,'ambito',alcance,
             'departamentoId',anterior.departamento_id);
@@ -60,5 +63,5 @@ BEGIN
     WHERE tenant_id=institucion AND usuario_id=objetivo;
     PERFORM pacc.auditar(institucion,operador,evento,'permisos',objetivo::text,esperada+1,previo,nuevo);
 END $$;
-REVOKE ALL ON FUNCTION pacc.editar_acceso_inicial(bigint,bigint,text,bigint,text,text[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION pacc.editar_acceso_inicial(bigint,bigint,text,bigint,text,text[]) TO pacc_app;
+REVOKE ALL ON FUNCTION pacc.editar_acceso_inicial(bigint,bigint,text,bigint,text,text[],text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pacc.editar_acceso_inicial(bigint,bigint,text,bigint,text,text[],text) TO pacc_app;
