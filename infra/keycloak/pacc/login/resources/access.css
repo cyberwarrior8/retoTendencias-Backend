@@ -7,7 +7,7 @@
     "Segoe UI",
     system-ui,
     sans-serif;
-  color-scheme: light dark;
+  color-scheme: light;
   --body: 1.0625rem;
   --subhead: .9375rem;
   --small: .875rem;
@@ -40,29 +40,28 @@
   --tint: #e3efff;
   --danger: #ad251d;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111113;
-    --control: #36363b;
-    --elevated: #2c2c30;
-    --fill: #89c4ff;
-    --fill-hover: #add7ff;
-    --on-fill: #102744;
-    --surface: #202023;
-    --rail: #1a1a1d;
-    --success-bg: #123f28;
-    --success: #8af1b5;
-    --attention-bg: #4b350e;
-    --attention: #ffdb91;
-    --failure-bg: #4c2222;
-    --ink: #fafafa;
-    --secondary: #c2c2ca;
-    --line: #414148;
-    --edge: #94949f;
-    --accent: #89c4ff;
-    --tint: #173859;
-    --danger: #ff9991;
-  }
+:root:where([data-theme="dark"]) {
+  color-scheme: dark;
+  --bg: #111113;
+  --control: #36363b;
+  --elevated: #2c2c30;
+  --fill: #89c4ff;
+  --fill-hover: #add7ff;
+  --on-fill: #102744;
+  --surface: #202023;
+  --rail: #1a1a1d;
+  --success-bg: #123f28;
+  --success: #8af1b5;
+  --attention-bg: #4b350e;
+  --attention: #ffdb91;
+  --failure-bg: #4c2222;
+  --ink: #fafafa;
+  --secondary: #c2c2ca;
+  --line: #414148;
+  --edge: #94949f;
+  --accent: #89c4ff;
+  --tint: #173859;
+  --danger: #ff9991;
 }
 @media (prefers-contrast: more) {
   :root {
@@ -73,9 +72,7 @@
     --fill: #004799;
     --edge: var(--ink);
   }
-}
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root { --accent: #b2dcff; --fill: #b2dcff; }
+  :root:where([data-theme="dark"]) { --accent: #b2dcff; --fill: #b2dcff; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -186,12 +183,10 @@ button.primary:hover { background: var(--fill-hover); }
   font-size: .9375rem;
 }
 .entry-switch:hover, .entry-switch:active { text-decoration: underline; }
-@media (prefers-color-scheme: dark) {
-  .access-scene { background-color: #1c3455; background-blend-mode: luminosity; color: #fff; }
-  .access-scene::before { content: ""; position: absolute; inset: 0; background: #08192f99; z-index: -1; }
-  .access-scene { isolation: isolate; position: relative; }
-  .access-panel button.primary:disabled { background: #243950; color: #bacfe6; }
-}
+:where(:root[data-theme="dark"]) .access-scene { background-color: #1c3455; background-blend-mode: luminosity; color: #fff; }
+:where(:root[data-theme="dark"]) .access-scene::before { content: ""; position: absolute; inset: 0; background: #08192f99; z-index: -1; }
+:where(:root[data-theme="dark"]) .access-scene { isolation: isolate; position: relative; }
+:where(:root[data-theme="dark"]) .access-panel button.primary:disabled { background: #243950; color: #bacfe6; }
 @media (prefers-contrast: more) {
   .access-scene :is(p, .brand) { background: var(--surface); color: var(--ink); }
   .access-panel button.primary:disabled { border-color: var(--edge); }

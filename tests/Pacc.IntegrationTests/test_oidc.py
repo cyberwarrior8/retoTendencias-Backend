@@ -122,6 +122,7 @@ class Oidc(unittest.TestCase):
             with keycloak(folder, passwords, lambda realm: realm.pop("loginTheme")) as issuer, \
                     database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
+                self.apariencia(browser, issuer)
                 members = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf-8"))
                 members["emisor"] = issuer
                 grants = folder / "membresias.json"
@@ -168,6 +169,29 @@ class Oidc(unittest.TestCase):
                     status, _, data = get(base, SESSION, token)
                     self.assertEqual(status, 401)
                     self.assertEqual(data["code"], "SESION_REQUERIDA")
+
+    def apariencia(self, browser, issuer):
+        # El formulario no recibe un identificador de cuenta para decidir su apariencia.
+        page = browser.new_page(color_scheme="dark")
+        try:
+            for theme, expected in [(None, "light"), ("auto", "light"), ("light", "light"),
+                                    ("dark", "dark"), ("system", "dark")]:
+                params = {"client_id": CLIENT, "redirect_uri": CALLBACK, "response_type": "code",
+                          "scope": "openid", "state": secrets.token_urlsafe(32), "pacc_entrada": "plataforma",
+                          "code_challenge": secrets.token_urlsafe(32), "code_challenge_method": "S256"}
+                if theme:
+                    params["pacc_tema"] = theme
+                page.emulate_media(color_scheme="dark")
+                page.goto(issuer + "/protocol/openid-connect/auth?" + urlencode(params))
+                page.locator('main[data-entry="platform"]').wait_for(timeout=8000)
+                self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"), expected)
+                page.emulate_media(color_scheme="light")
+                if theme == "system":
+                    page.wait_for_function("document.documentElement.dataset.theme === 'light'", timeout=3000)
+                self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"),
+                                 "dark" if theme == "dark" else "light")
+        finally:
+            page.close()
 
     def seleccion(self, base, issuer, token):
         directory = "/api/v1/acceso/institucion"
