@@ -114,6 +114,14 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(status, {"estado": "pendiente", "revision": 1})
         self.request(platform, 409, route + admin + "/clave", "POST", proposed)
         self.request(platform, 422, route + admin + "/clave", "POST", proposed | {"revisionEsperada": 1})
+        # Sin auditoría de la intención de restablecer, sigue siendo válida la clave anterior.
+        interrupted_reset = preview({"revisionEsperada": 1})
+        db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT corte CHECK (accion <> 'restablecimiento_solicitado') NOT VALID")
+        confirm(interrupted_reset, 503)
+        db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT corte")
+        self.assertEqual(self.request(platform, 200, route)["administrador"], status)
+        previous = next(v for v, result in zip(views, results) if result.get("estado") == "pendiente")
+        self.assertIsNone(sign_in(browser, issuer, proposed["correo"], previous["claveTemporal"], new_password=""))
         reset = preview({"revisionEsperada": 1})
         self.assertEqual(confirm(reset, 200), {"estado": "pendiente", "revision": 2})
         email, temporary = proposed["correo"], reset["claveTemporal"]
@@ -134,7 +142,8 @@ class Instituciones(unittest.TestCase):
         self.request("inicial", 404, ROUTE + "/101")
         trace = db.sql(f"SELECT json_agg(e) FROM pacc.evento_auditoria e WHERE tenant_id={tenant} "
                        "AND entidad='administrador_inicial'")
-        self.assertEqual(len(json.loads(trace)), 3)
+        self.assertCountEqual([e["accion"] for e in json.loads(trace)],
+                              ["alta", "clave_emitida", "restablecimiento_solicitado", "clave_emitida", "activacion"])
         self.assertFalse(any(s in trace for s in (email, temporary, password, proposed["nombre"])))
 
     def check_flow(self, db):
