@@ -1578,6 +1578,7 @@
         "tags": [
           "Usuarios"
         ],
+        "summary": "Invitar con acceso inicial opcional, aplicable al activar la cuenta",
         "operationId": "InvitarUsuario",
         "requestBody": {
           "content": {
@@ -13879,6 +13880,25 @@
   },
   "components": {
     "schemas": {
+      "AccesoInicial": {
+        "required": [
+          "rol",
+          "permisos"
+        ],
+        "type": "object",
+        "properties": {
+          "rol": {
+            "type": "string"
+          },
+          "permisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AccionRequerimiento": {
         "required": [
           "accion",
@@ -13985,6 +14005,16 @@
               "string"
             ],
             "format": "int64"
+          },
+          "accesoInicial": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccesoInicial"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -19794,6 +19824,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "accesoInicial": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccesoInicial"
+              }
+            ]
           }
         }
       },

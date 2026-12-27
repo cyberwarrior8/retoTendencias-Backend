@@ -5,10 +5,14 @@ namespace Pacc.Application.Identity.Contracts;
 public sealed record Usuario(long Id, long TenantId, string Nombre, string Correo, long DepartamentoId,
     string Estado, string Rol, long Revision, string Resultado, string? Pendiente, string[] Permisos,
     [property: JsonIgnore] string Emisor, [property: JsonIgnore] string Cuenta,
-    [property: JsonIgnore] string? Sujeto, [property: JsonIgnore] long RevocadoHasta);
+    [property: JsonIgnore] string? Sujeto, [property: JsonIgnore] long RevocadoHasta,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AccesoInicial? AccesoInicial = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AltaUsuario(string Nombre, string Correo, long DepartamentoId);
+public sealed record AccesoInicial(string Rol, string[] Permisos);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AltaUsuario(string Nombre, string Correo, long DepartamentoId, AccesoInicial? AccesoInicial = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EdicionUsuario(string Nombre, long DepartamentoId, long RevisionEsperada);

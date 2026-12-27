@@ -10,7 +10,7 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
 {
     private const string Campos = """
         usuario_id,tenant_id,nombre,correo,departamento_id,estado,
-        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos
+        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos,rol_inicial,permisos_iniciales
         """;
 
     public Task<Usuario[]> ConsultarAsync(SesionAutorizada actor, long? id, CancellationToken ct) =>
@@ -51,8 +51,7 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
                     "PR001" => new FalloOperacion(409),
                     "PR002" => new FalloOperacion(409, "CUENTA_NO_DISPONIBLE", detalle:
                         "Seleccione una cuenta activa sin acciones pendientes."),
-                    _ => new FalloOperacion(422, "PERMISOS_NO_DELEGABLES", "permisos",
-                        "Elija permisos del mismo rol e incluya la consulta de cada módulo.")
+                    _ => PermisosInvalidos()
                 };
             }
         }, ct);
@@ -80,14 +79,16 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
         new(row.GetInt64(0), row.GetInt64(1), row.GetString(2), row.GetString(3), row.GetInt64(4),
             row.GetString(5), row.GetString(6), row.GetInt64(7), row.GetString(8),
             row.IsDBNull(9) ? null : row.GetString(9), row.GetFieldValue<string[]>(14), row.GetString(10), row.GetString(11),
-            row.IsDBNull(12) ? null : row.GetString(12), row.GetInt64(13));
+            row.IsDBNull(12) ? null : row.GetString(12), row.GetInt64(13),
+            row.IsDBNull(15) ? null : new AccesoInicial(row.GetString(15), row.GetFieldValue<string[]>(16)));
 
     public Task<Usuario> CrearAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand($"""
-                INSERT INTO pacc.usuario (tenant_id,nombre,correo,departamento_id,emisor,estado,pendiente,resultado,actor)
-                VALUES ($1,$2,$3,$4,$5,'invitado','invitar','IDP_PENDIENTE',$6) RETURNING {Campos}
+                INSERT INTO pacc.usuario (tenant_id,nombre,correo,departamento_id,emisor,estado,pendiente,resultado,actor,
+                    rol_inicial,permisos_iniciales)
+                VALUES ($1,$2,$3,$4,$5,'invitado','invitar','IDP_PENDIENTE',$6,$7,$8) RETURNING {Campos}
                 """, c, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(alta.Nombre);
@@ -95,6 +96,9 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
             cmd.Parameters.AddWithValue(alta.DepartamentoId);
             cmd.Parameters.AddWithValue(emisor);
             cmd.Parameters.AddWithValue(actor.Sujeto);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)alta.AccesoInicial?.Rol ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Text,
+                (object?)alta.AccesoInicial?.Permisos ?? DBNull.Value);
             return await Guardar(cmd, token);
         }, ct);
 
@@ -124,6 +128,10 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
             return await Guardar(cmd, token);
         }, ct);
 
+    private static FalloOperacion PermisosInvalidos() =>
+        new(422, "PERMISOS_NO_DELEGABLES", "permisos",
+            "Elija permisos del mismo rol e incluya la consulta de cada módulo.");
+
     private static async Task<Usuario> Guardar(NpgsqlCommand cmd, CancellationToken ct)
     {
         try
@@ -132,6 +140,10 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
             if (!await rows.ReadAsync(ct))
                 throw new FalloOperacion(404);
             return LeerFila(rows);
+        }
+        catch (PostgresException ex) when (ex.SqlState == "PR003")
+        {
+            throw PermisosInvalidos();
         }
         catch (PostgresException ex) when (ex.SqlState == "23503")
         {
