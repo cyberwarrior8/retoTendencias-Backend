@@ -7,5 +7,6 @@ BEGIN
 END $$;
 DROP FUNCTION pacc.estado_administradores(),pacc.iniciar_administrador(bigint,bigint,boolean),
     pacc.confirmar_administrador(bigint,bigint,text,text,text,text,text),
-    pacc.institucion_administrador(text,text),pacc.activar_administrador(bigint,text,text);
+    pacc.institucion_administrador(text,text),pacc.administrador_activo(bigint,text,text),
+    pacc.activar_administrador(bigint,text,text);
 DROP TABLE pacc.administrador_inicial;

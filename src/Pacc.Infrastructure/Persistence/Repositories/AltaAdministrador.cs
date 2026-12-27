@@ -6,7 +6,8 @@ using Pacc.Infrastructure.Identity;
 
 namespace Pacc.Infrastructure.Persistence.Repositories;
 
-public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson directorio, string emisor) : IAltaAdministrador
+public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson directorio, string emisor,
+    IProveedorIdentidad proveedor) : IAltaAdministrador
 {
     private sealed record Registro(string? Cuenta, string? Nombre, string? Correo, string? Emisor, string? Sujeto);
 
@@ -21,14 +22,17 @@ public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson direc
         // Solo el identificador interno sobrevive si se pierde la respuesta del proveedor.
         if (revision == 0)
             await db.RegistroAsync(actor, (c, tx, token) => Iniciar(c, tx, id, 0, true, token), ct);
-        return await db.RegistroAsync(actor, async (c, tx, token) =>
+        var estado = await db.RegistroAsync(actor, async (c, tx, token) =>
         {
             var previo = await Iniciar(c, tx, id, revision, false, token);
             if (previo.Cuenta is null || previo.Emisor is not null && previo.Emisor != emisor)
                 throw new FalloOperacion(409, "ADMINISTRADOR_EXISTENTE");
             var nombre = previo.Nombre ?? solicitud.Nombre!;
             var correo = previo.Correo ?? solicitud.Correo!;
-            var respuesta = await enviar(new(emisor, previo.Cuenta, correo, previo.Sujeto), token);
+            var cuenta = new CuentaTemporal(emisor, previo.Cuenta, correo, previo.Sujeto);
+            var respuesta = revision == 0
+                ? await proveedor.ReservarAsync(cuenta, token)
+                : await enviar(cuenta, token);
             if (!respuesta.Confirmado || respuesta.Sujeto is null)
                 throw new FalloOperacion(respuesta.Codigo == "IDP_CUENTA_INCOMPATIBLE" ? 409 : 503, respuesta.Codigo);
             await using var cmd = new NpgsqlCommand("SELECT pacc.confirmar_administrador($1,$2,$3,$4,$5,$6,$7)", c, tx);
@@ -49,6 +53,19 @@ public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson direc
                 throw new FalloOperacion(409, "ADMINISTRADOR_EXISTENTE");
             }
         }, ct);
+        if (revision == 0)
+        {
+            // No habilitar credenciales hasta que la vinculación y la auditoría estén confirmadas.
+            await db.RegistroAsync(actor, async (c, tx, token) =>
+            {
+                var registro = await Iniciar(c, tx, id, estado.Revision, false, token);
+                var respuesta = await enviar(new(emisor, registro.Cuenta!, registro.Correo!, registro.Sujeto), token);
+                if (!respuesta.Confirmado)
+                    throw new FalloOperacion(503, respuesta.Codigo);
+                return estado;
+            }, ct);
+        }
+        return estado;
     }
 
     private async Task<Registro> Iniciar(NpgsqlConnection c, NpgsqlTransaction tx, long id, long revision, bool reservar,

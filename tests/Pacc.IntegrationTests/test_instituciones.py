@@ -89,6 +89,13 @@ class Instituciones(unittest.TestCase):
         duplicate = preview(proposed | {"correo": "admin-a@example.invalid"})
         confirm(duplicate, 409)
         self.assertEqual(self.request(platform, 200, route)["administrador"], created["administrador"])
+        # La reserva del proveedor queda inhabilitada sin clave hasta que se confirme la auditoría.
+        interrupted = preview(proposed)
+        db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT corte CHECK (entidad <> 'administrador_inicial') NOT VALID")
+        confirm(interrupted, 503)
+        db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT corte")
+        self.assertEqual(self.request(platform, 200, route)["administrador"], created["administrador"])
+        self.assertEqual(db.sql(f"SELECT revision FROM institucion_{tenant}.administrador_inicial"), "0")
         views = [preview(proposed) for _ in range(2)]
         self.assertTrue(views[0]["claveTemporal"] != views[1]["claveTemporal"])
         proof = {"referencia": views[0]["referencia"], "guardada": True}
@@ -121,6 +128,7 @@ class Instituciones(unittest.TestCase):
                          ("administrador", tenant, None))
         self.assertIn("usuarios.administrar", session["permisos"])
         self.assertNotIn("instituciones.plataforma", session["permisos"])
+        self.assertNotIn("auditoria.consultar", session["permisos"])
         self.assertEqual(self.request(platform, 200, route)["administrador"]["estado"], "activo")
         self.request(platform, 409, route + admin + "/clave", "POST", {"revisionEsperada": 3})
         self.request("inicial", 404, ROUTE + "/101")
