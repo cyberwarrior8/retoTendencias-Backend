@@ -6,7 +6,8 @@ public sealed record Usuario(long Id, long TenantId, string Nombre, string Corre
     string Estado, string Rol, long Revision, string Resultado, string? Pendiente, string[] Permisos,
     [property: JsonIgnore] string Emisor, [property: JsonIgnore] string Cuenta,
     [property: JsonIgnore] string? Sujeto, [property: JsonIgnore] long RevocadoHasta,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AccesoInicial? AccesoInicial = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AccesoInicial? AccesoInicial = null,
+    bool AltaTemporal = false);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AccesoInicial(string Rol, string[] Permisos);
@@ -21,3 +22,6 @@ public sealed record EdicionUsuario(string Nombre, long DepartamentoId, long Rev
 public sealed record AccionUsuario(string Accion, long RevisionEsperada);
 
 public sealed record ResultadoProveedor(bool Confirmado, string? Sujeto, string Codigo);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RevisionClave(long RevisionEsperada);

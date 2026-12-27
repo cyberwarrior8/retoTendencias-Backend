@@ -42,6 +42,8 @@ class TestDatabase:
             series = (*series, "045_reparto")
         if "046_primer_administrador" not in series:
             series = (*series, "046_primer_administrador")
+        if "047_claves_temporales" not in series:
+            series = (*series, "047_claves_temporales")
         for name in reversed(series):
             apply(name + ".down")
         for name in series:

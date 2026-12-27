@@ -56,9 +56,10 @@ class Permisos(unittest.TestCase):
         other = USERS + "/" + db.sql("SELECT usuario_id FROM pacc.usuario WHERE tenant_id=202")
         session_b = self.request(SESSION, user="b")
         revision_b = db.sql("SELECT revision FROM pacc.usuario WHERE tenant_id=202")
-        # El IdP no está configurado para enviar correo en esta prueba. La cuenta pendiente no puede recibir roles.
-        another = self.request(USERS, 202, {"nombre": "Otra persona", "correo": "otra@example.invalid",
+        # El IdP no está configurado en esta prueba. La cuenta pendiente no puede recibir roles.
+        preview = self.request(USERS + "/clave", 200, {"nombre": "Otra persona", "correo": "otra@example.invalid",
                                            "departamentoId": 12}, "POST")
+        another = self.request(USERS, 202, {"referencia": preview["referencia"], "guardada": True}, "POST")
         different = USERS + "/" + str(another["id"])
 
         def assign(before, role, actions, status=200, user="admin", path=target):

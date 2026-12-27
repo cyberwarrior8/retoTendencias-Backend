@@ -5,6 +5,7 @@ namespace Pacc.Application.Identity.Ports;
 public interface IUsuarios
 {
     Task<Usuario[]> ConsultarAsync(SesionAutorizada actor, long? id, CancellationToken ct);
+    Task ValidarAltaAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct);
     Task<Usuario> CrearAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct);
     Task<Usuario> CambiarAsync(SesionAutorizada actor, long id, long revision,
         Func<Usuario, CancellationToken, Task<Usuario>> cambio, CancellationToken ct);

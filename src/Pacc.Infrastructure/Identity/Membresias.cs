@@ -49,7 +49,19 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
         return await db.EjecutarAsync<SesionAutorizada?>(tenant.Value, async (c, tx, token) =>
         {
             var iss = inicial is null ? emisor : "demo";
-            // La primera sesión verificada activa la invitación. Dos pestañas pueden iniciar a la vez.
+            // Serializar la primera activación con los cambios de acceso y de contraseña.
+            await using var estado = new NpgsqlCommand("""
+                SELECT alta_temporal FROM pacc.usuario
+                WHERE tenant_id=$1 AND emisor=$2 AND sujeto=$3 AND estado='invitado'
+                  AND pendiente IS NULL AND revocado_hasta < $4 FOR UPDATE
+                """, c, tx);
+            estado.Parameters.AddWithValue(tenant.Value);
+            estado.Parameters.AddWithValue(iss);
+            estado.Parameters.AddWithValue(sujeto);
+            estado.Parameters.AddWithValue(emitido);
+            if (await estado.ExecuteScalarAsync(token) is true &&
+                !await CambioConfirmadoAsync(emisor, sujeto, token))
+                return null;
             await using var activar = new NpgsqlCommand("""
                 UPDATE pacc.usuario SET estado='activo',revision=revision+1,actor=$3,resultado='ACCESO_ACTIVADO'
                 WHERE tenant_id=$1 AND emisor=$2 AND sujeto=$3 AND estado='invitado'
@@ -89,15 +101,8 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
             {
                 // Solo identidad completa el alta. Un JWT emitido antes del último
                 // restablecimiento no basta si el proveedor aún exige un cambio.
-                if (proveedor is null)
+                if (!await CambioConfirmadoAsync(emisor, sujeto, token))
                     return null;
-                var estado = await proveedor.ComprobarCambioAsync(emisor, sujeto, token);
-                if (!estado.Confirmado)
-                {
-                    if (estado.Codigo == "CAMBIO_REQUERIDO")
-                        return null;
-                    throw new FalloOperacion(503);
-                }
                 cmd.CommandText = "SELECT pacc.activar_administrador($1,$2,$3)";
                 if (await cmd.ExecuteScalarAsync(token) is not true)
                     return null;
@@ -112,6 +117,18 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
                     "planes.consolidar", "planes.recuperar", "planes.exportar_dgcp"
                 ]);
         }, ct);
+
+    private async Task<bool> CambioConfirmadoAsync(string emisor, string sujeto, CancellationToken ct)
+    {
+        if (proveedor is null)
+            return false;
+        var estado = await proveedor.ComprobarCambioAsync(emisor, sujeto, ct);
+        if (estado.Confirmado)
+            return true;
+        if (estado.Codigo == "CAMBIO_REQUERIDO")
+            return false;
+        throw new FalloOperacion(503);
+    }
 
     private async Task<long?> ResolverAsync(string emisor, string sujeto, bool administrador, CancellationToken ct)
     {
