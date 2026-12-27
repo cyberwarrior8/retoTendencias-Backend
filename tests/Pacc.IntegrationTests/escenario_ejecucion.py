@@ -78,10 +78,7 @@ class DosInstituciones(EscenarioEjecucion):
                  "proyectoId": options["proyectos"][0]["proyectoId"], "fuenteId": options["fuentes"][0]["fuenteId"]}
         db.sql(CONTEXTO_B + f"""
             INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,fuente_id,monto,sujeto)
-            VALUES (202,{e},'DOP','INSTITUCIONAL',NULL,NULL,NULL,500,'presupuesto'),
-                   (202,{e},'DOP','DEPARTAMENTAL',22,NULL,NULL,200,'presupuesto'),
-                   (202,{e},'DOP','PROYECTO',NULL,{draft['proyectoId']},NULL,100,'presupuesto'),
-                   (202,{e},'DOP','PROYECTO',NULL,{draft['proyectoId']},{draft['fuenteId']},50,'presupuesto');""")
+            VALUES (202,{e},'DOP','PROYECTO',NULL,{draft['proyectoId']},{draft['fuenteId']},50,'presupuesto');""")
         rp = ROUTE + "/" + self.request("captura-b", 201, ROUTE, "POST", operation(draft))["requerimientoId"]
         self.request("captura-b", 200, rp + "/lineas", "PUT", save(1, SIMPLE))
         for actor, data in (("captura-b", send(2)), ("director-b", approve()), ("techo-b", decision())):

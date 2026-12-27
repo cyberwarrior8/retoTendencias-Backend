@@ -147,11 +147,11 @@ class AprobacionPresupuesto(EscenarioPresupuesto):
         after = balances(db)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.operacion_presupuestaria"), "1")
         self.assertEqual(db.sql("""SELECT string_agg(disponible::text,',' ORDER BY techo_id)
-            FROM pacc.techo WHERE tenant_id=101 AND reservado=60"""), "440.00,140.00,40.00,40.00")
+            FROM pacc.techo WHERE tenant_id=101 AND reservado=60"""), "440.00,140.00,40.00,40.00,40.00")
         self.assertEqual(db.sql("""SELECT count(*) FROM pacc.movimiento_presupuestario m
             JOIN pacc.techo t USING (tenant_id,ejercicio_id,techo_id)
             WHERE m.tipo='RESERVA' AND m.importe=-60 AND m.saldo_resultante=t.disponible
-                AND m.revision_techo=t.revision"""), "4")
+                AND m.revision_techo=t.revision"""), "5")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='AprobarPresupuesto'"), "1")
         self.assertEqual(db.sql(f"""SELECT count(*) FROM pacc.operacion_presupuestaria o
             JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,sujeto)
@@ -182,7 +182,7 @@ class AprobacionPresupuesto(EscenarioPresupuesto):
         history = self.request(PRESUPUESTO, 200, path.removesuffix("/acciones") + "/cronologia")
         self.assertEqual([entry["estado"] for entry in history[-2:]], ["aprobado_area", "aprobado_presupuesto"])
         self.assertEqual(after, balances(db))
-        self.missing_limit(db)
+        after = self.missing_limit(db)
         self.request(ADMIN, 200, period, "PUT", {"accion": "cerrar", "revisionEsperada": 3})
         self.assertEqual(self.request(PRESUPUESTO, 200, path, "POST", request), approved)
         self.assertEqual(self.request(PRESUPUESTO, 409, loser[2], "POST", loser[3])["code"], "PERIODO_NO_DISPONIBLE")
@@ -194,9 +194,13 @@ class AprobacionPresupuesto(EscenarioPresupuesto):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.transicion_requerimiento WHERE accion='AprobarPresupuesto'"), "1")
 
     def missing_limit(self, db):
-        # Reproducir un expediente histórico importado con aprobación pero sin techo de proyecto.
+        # Reproducir un expediente histórico importado con aprobación pero sin techo de fuente.
         project = int(db.sql(f"""INSERT INTO pacc.proyecto(tenant_id,ejercicio_id,codigo,nombre)
             VALUES (101,{self.draft["ejercicioId"]},'LEG','Histórico de prueba') RETURNING proyecto_id"""))
+        self.request(A, 422, ROUTE, "POST", operation(self.draft, proyectoId=project))
+        db.sql(CONTEXT + f"""INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,monto,sujeto)
+            VALUES (101,{self.draft['ejercicioId']},'DOP','PROYECTO',NULL,{project},50,'presupuesto'),
+                   (101,{self.draft['ejercicioId']},'DOP','PARTICIPACION',11,{project},50,'presupuesto')""")
         draft = self.request(A, 201, ROUTE, "POST", operation(self.draft, proyectoId=project))
         rid = draft["requerimientoId"]
         route = ROUTE + "/" + rid
@@ -213,9 +217,12 @@ class AprobacionPresupuesto(EscenarioPresupuesto):
                 PERFORM pacc.registrar_transicion(r,v,'{self.subjects[DIRECTOR]}',gen_random_uuid(),
                     'AprobarArea','aprobado_area',NULL,20.03);
             END $$;""")
+        before = balances(db)
         error = self.request(PRESUPUESTO, 409, route + "/acciones", "POST", decision())
         self.assertEqual(error["code"], "TECHO_NO_CONFIGURADO")
         self.assertIn("PROYECTO", error["errors"]["montoAnual"][0])
+        self.assertEqual(before, balances(db))
+        return before
 
 
 if __name__ == "__main__":

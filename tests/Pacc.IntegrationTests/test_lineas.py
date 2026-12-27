@@ -22,6 +22,8 @@ def save(revision, *lines):
 
 
 class Lineas(EscenarioBorrador):
+    distribuir = True
+
     def test_lineas(self):
         self.ejecutar("020_lineas", self.check_flow, ("021_importaciones", "024_resoluciones"))
 

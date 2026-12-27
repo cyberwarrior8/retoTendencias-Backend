@@ -30,10 +30,7 @@ def prepare_limits(db, draft):
     project, source = draft["proyectoId"], draft["fuenteId"]
     db.sql(CONTEXT + f"""
         INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,fuente_id,monto,sujeto)
-        VALUES (101,{year},'DOP','INSTITUCIONAL',NULL,NULL,NULL,500,'presupuesto'),
-               (101,{year},'DOP','DEPARTAMENTAL',11,NULL,NULL,200,'presupuesto'),
-               (101,{year},'DOP','PROYECTO',NULL,{project},NULL,100,'presupuesto'),
-               (101,{year},'DOP','PROYECTO',NULL,{project},{source},20.03,'presupuesto');""")
+        VALUES (101,{year},'DOP','PROYECTO',NULL,{project},{source},20.03,'presupuesto');""")
 
 
 def balances(db):
@@ -43,6 +40,8 @@ def balances(db):
 
 
 class Envio(EscenarioBorrador):
+    distribuir = True
+
     def test_envio(self):
         self.ejecutar("022_envio", self.check_flow, ("026_avisos",))
 
@@ -141,28 +140,25 @@ class Envio(EscenarioBorrador):
         year, source = draft["ejercicioId"], draft["fuenteId"]
         project = int(db.sql(CONTEXT + f"""INSERT INTO pacc.proyecto(tenant_id,ejercicio_id,codigo,nombre)
             VALUES (101,{year},'P2','Segundo proyecto') RETURNING proyecto_id"""))
-        db.sql(CONTEXT + f"""INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,proyecto_id,fuente_id,monto,sujeto)
-            VALUES (101,{year},'DOP','PROYECTO',{project},{source},100,'presupuesto')""")
+        self.request(A, 422, ROUTE, "POST", operation(draft, proyectoId=project))
+        self.assertNotIn(project, [p["proyectoId"] for p in self.request(A, 200, OPTIONS)["proyectos"]])
+        db.sql(CONTEXT + f"""INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,fuente_id,monto,sujeto)
+            VALUES (101,{year},'DOP','PROYECTO',NULL,{project},NULL,100,'presupuesto'),
+                   (101,{year},'DOP','PARTICIPACION',11,{project},NULL,100,'presupuesto'),
+                   (101,{year},'DOP','PROYECTO',NULL,{project},{source},100,'presupuesto')""")
         created = self.request(A, 201, ROUTE, "POST", operation(draft, proyectoId=project))
         route = ROUTE + "/" + created["requerimientoId"]
         self.request(A, 200, route + "/lineas", "PUT", save(1, PAPER))
         db.sql("UPDATE pacc.unidades_medida SET activo=false WHERE tenant_id=101 AND codigo_unidad='RES'")
-        # Barrera solo en la base desechable. La primera comprobación ya leyó todos los techos.
-        original = db.sql("""SELECT pg_get_functiondef(
-            'pacc.comprobar_saldo(pacc.requerimiento,pacc.revision_requerimiento,numeric)'::regprocedure)""")
-        tail = original.rindex("END")
-        db.sql(original[:tail] + "PERFORM pg_advisory_xact_lock(2204,401);\n" + original[tail:])
+        # Cambia la participación durante la consulta, sin alterar el máximo del proyecto.
         change = f"""
             UPDATE pacc.unidades_medida SET activo=true WHERE tenant_id=101 AND codigo_unidad='RES';
-            INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,proyecto_id,monto,sujeto)
-                VALUES (101,{year},'DOP','PROYECTO',{project},0,'presupuesto');
+            UPDATE pacc.techo SET monto=10,revision=revision+1
+            WHERE tenant_id=101 AND proyecto_id={project} AND nivel='PARTICIPACION';
         """
-        try:
-            error = self.check_race(db, route + "/acciones", send(2), change, "PRESUPUESTO_INSUFICIENTE")
-            self.assertIn("PROYECTO", error["errors"]["montoAnual"][0])
-            self.assertEqual(self.request(A, 200, route)["revision"], 2)
-        finally:
-            db.sql(original)
+        error = self.check_race(db, route + "/acciones", send(2), change, "PRESUPUESTO_INSUFICIENTE")
+        self.assertIn("PARTICIPACION", error["errors"]["montoAnual"][0])
+        self.assertEqual(self.request(A, 200, route)["revision"], 2)
 
     def check_race(self, db, path, data, change, expected):
         update = CONTEXT + "BEGIN;" + change + """

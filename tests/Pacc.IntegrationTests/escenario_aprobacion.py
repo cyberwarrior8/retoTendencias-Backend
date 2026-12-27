@@ -13,6 +13,7 @@ ROLES = {DIRECTOR: "director", OTRO: "director", AJENO: "director", PRESUPUESTO:
 
 
 class EscenarioAprobacion(EscenarioBorrador):
+    distribuir = True
     accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", **{name: name for name in ROLES}}
 
     def configure(self, realm, passwords):

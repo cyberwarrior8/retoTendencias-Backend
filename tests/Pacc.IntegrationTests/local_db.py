@@ -36,8 +36,10 @@ class TestDatabase:
         schemas = "040_esquemas"
         if schemas not in series:
             series = (*series, schemas)
-        if "026_avisos" in series and "044_avisos_pendientes" not in series:
+        if {"012_organizacion", "026_avisos"}.intersection(series) and "044_avisos_pendientes" not in series:
             series = (*series, "044_avisos_pendientes")
+        if {"008_techos", "020_lineas", "024_resoluciones", "025_presupuesto_aprobacion"}.intersection(series) and "045_reparto" not in series:
+            series = (*series, "045_reparto")
         for name in reversed(series):
             apply(name + ".down")
         for name in series:

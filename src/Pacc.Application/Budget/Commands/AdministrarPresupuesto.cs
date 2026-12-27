@@ -70,6 +70,7 @@ public sealed class AdministrarPresupuesto(IPresupuesto repositorio)
             ("INSTITUCIONAL", null, null, null) => true,
             ("DEPARTAMENTAL", > 0, null, null) => true,
             ("PROYECTO", null, > 0, null or > 0) => true,
+            ("PARTICIPACION", > 0, > 0, null) => true,
             _ => false
         };
         if (!valido)

@@ -40,14 +40,18 @@ internal static class PresupuestoEndpoints
         fiscal.MapPost("/techos", async (long ejercicioId, NuevoTecho datos, HttpContext http,
             AdministrarPresupuesto servicio, CancellationToken ct) => TypedResults.Created((string?)null,
                 await servicio.CrearAsync(http.Sesion(), ejercicioId, datos, ct)))
-            .WithName("CrearTecho").Respuestas();
+            .WithName("CrearTecho")
+            .WithDescription("INSTITUCIONAL, DEPARTAMENTAL, PROYECTO general o por fuente, o PARTICIPACION con departamento y proyecto. El importe debe respetar la distribución anual.")
+            .Respuestas();
         fiscal.MapPut("/techos/{id:long}", (long ejercicioId, long id, CambioTecho datos, HttpContext http,
             AdministrarPresupuesto servicio, CancellationToken ct) =>
             servicio.EditarAsync(http.Sesion(), ejercicioId, id, datos, ct)).WithName("EditarTecho").Respuestas();
         fiscal.MapGet("/disponibilidad", (long ejercicioId, long departamentoId, long? proyectoId, long? fuenteId,
             HttpContext http, AdministrarPresupuesto servicio, CancellationToken ct) =>
             servicio.DisponibilidadAsync(http.Sesion(), ejercicioId, departamentoId, proyectoId, fuenteId, ct))
-            .WithName("ConsultarDisponibilidad").Respuestas();
+            .WithName("ConsultarDisponibilidad")
+            .WithDescription("Devuelve institución y departamento. Si hay proyecto incluye su techo general, la participación del departamento y, si se indica, el techo por fuente.")
+            .Respuestas();
     }
 
     private static void Respuestas(this RouteHandlerBuilder route)

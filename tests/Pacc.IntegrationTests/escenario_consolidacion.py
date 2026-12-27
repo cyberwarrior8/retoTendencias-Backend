@@ -30,6 +30,9 @@ class EscenarioConsolidacion(EscenarioAprobacion):
         db.sql(CONTEXT + f"""
             INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,monto,sujeto)
             VALUES (101,{self.draft["ejercicioId"]},'DOP','DEPARTAMENTAL',12,200,'presupuesto');
+            UPDATE pacc.techo SET monto=70,revision=revision+1 WHERE tenant_id=101 AND nivel='PARTICIPACION';
+            INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,monto,sujeto)
+            VALUES (101,{self.draft["ejercicioId"]},'DOP','PARTICIPACION',12,{self.draft["proyectoId"]},30,'presupuesto');
             UPDATE pacc.techo SET monto=100,revision=revision+1 WHERE tenant_id=101 AND fuente_id IS NOT NULL;
             INSERT INTO pacc.unidades_medida VALUES (101,'UND','Unidad');
             INSERT INTO pacc.auxiliares_presupuestarios VALUES (101,'211102','Otros');

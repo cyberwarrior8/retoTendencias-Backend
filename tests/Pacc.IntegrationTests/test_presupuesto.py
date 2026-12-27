@@ -1,4 +1,5 @@
 """DB-03-04. Ámbito, configuración y saldos reales en dos instituciones sintéticas."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -136,16 +137,20 @@ class Presupuesto(unittest.TestCase):
         self.assertEqual((zero["condicion"], zero["monto"], zero["disponible"]), ("CERO", "0.00", "0.00"))
         saved = self.request(TECHO, 201, dept, "POST", "a")
         self.request(TECHO, 201, proj, "POST", "a")
+        share = proj | {"nivel": "PARTICIPACION", "departamentoId": 11}
+        self.request(TECHO, 409, share | {"monto": "60.01"}, "POST", "a")
+        self.request(TECHO, 201, share, "POST", "a")
+        self.request(TECHO, 409, proj | {"fuenteId": source, "monto": "60.01"}, "POST", "a")
         scope = SALDO + "11&proyectoId=" + str(project)
         specific = scope + "&fuenteId=" + str(source)
         missing = self.request(specific, user="a")
         self.assertEqual([(n["fuenteId"], n["condicion"]) for n in missing[2:]],
-                         [(None, "DISPONIBLE"), (source, "TECHO_NO_CONFIGURADO")])
+                         [(None, "DISPONIBLE"), (None, "DISPONIBLE"), (source, "TECHO_NO_CONFIGURADO")])
         self.request(TECHO, 201, proj | {"fuenteId": source}, "POST", "a")
         isolated = self.request(TECHO, 201, proj | {"proyectoId": edited["id"]}, "POST", "a")
         self.assertEqual(self.request(CATALOGO + "/proyecto/" + str(edited["id"]), 409, data,
                                      "PUT", "a")["code"], "CLASIFICADOR_EN_USO")
-        self.assertEqual(self.request(SALDO + "11&proyectoId=" + str(edited["id"]))[-1], isolated)
+        self.assertEqual(self.request(SALDO + "11&proyectoId=" + str(edited["id"]))[2], isolated)
 
         # El propietario prepara el saldo reservado. Desde 025 la aplicación pasa por AprobarPresupuesto.
         db.sql(f"""BEGIN;
@@ -155,7 +160,7 @@ class Presupuesto(unittest.TestCase):
         levels = self.request(specific, user="a")
         self.assertEqual([(n["moneda"], n["disponible"], n["condicion"]) for n in levels],
                          [("DOP", "9999999999999939.99", "DISPONIBLE"), ("DOP", "40.00", "DISPONIBLE"),
-                          ("DOP", "0.00", "AGOTADO"), ("DOP", "60.00", "DISPONIBLE")])
+                          ("DOP", "0.00", "AGOTADO"), ("DOP", "0.00", "AGOTADO"), ("DOP", "60.00", "DISPONIBLE")])
         path = TECHO + "/" + str(saved["techoId"])
         change = {"revisionEsperada": saved["revision"], "monto": "75.00", "moneda": "DOP"}
         self.request(path, 422, change | {"moneda": "USD"}, "PUT", "a")
@@ -170,7 +175,7 @@ class Presupuesto(unittest.TestCase):
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT fallo")
         self.assertEqual(self.request(scope)[1], updated)
         self.assertEqual(db.sql("""SELECT count(*) FROM pacc.evento_auditoria
-                             WHERE entidad='techo' AND tenant_id=101 AND ip IS NOT NULL AND correlacion<>''"""), "7")
+                             WHERE entidad='techo' AND tenant_id=101 AND ip IS NOT NULL AND correlacion<>''"""), "8")
         self.assertEqual(db.sql("""SELECT count(*) FROM pacc.evento_auditoria
                              WHERE entidad='proyecto' AND tenant_id=101 AND accion='cierre'
                              AND (anterior->>'activo')::boolean AND NOT (posterior->>'activo')::boolean"""), "1")
@@ -180,14 +185,127 @@ class Presupuesto(unittest.TestCase):
                                   "permisos": ["techos.consultar"]}, "PUT")
         visible = self.request(TECHO, user="a")
         self.assertEqual(len(visible), 5)
+        self.assertNotIn(edited["id"], [n["proyectoId"] for n in visible])
         self.assertNotIn(12, [n["departamentoId"] for n in visible])
         self.request(SALDO + "12", 404, user="a")
         self.request(path, 403, change | {"revisionEsperada": 2, "monto": "80.00"}, "PUT", "a")
         self.assertEqual(self.request(scope)[1], updated)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria "
-                                "WHERE entidad='techo' AND tenant_id=101"), "7")
+                                "WHERE entidad='techo' AND tenant_id=101"), "8")
         self.assertEqual(self.request(BASE + "/2001/techos", user="b"), [])
         self.assertEqual(self.request(BASE + "/2001/clasificadores", user="b"), other)
+
+
+class Reparto(unittest.TestCase):
+    def test_regularizar_sin_duplicar_reservas(self):
+        migrations = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
+        with database() as db:
+            def apply(suffix):
+                script = (migrations / f"045_reparto{suffix}.sql").read_text(encoding="utf8")
+                db.sql("BEGIN;\n" + script + "\nCOMMIT;")
+            apply(".down")
+            for fixture in ("clasificadores", "reservas_requerimientos"):
+                db.sql((ROOT / f"tests/Fixtures/{fixture}.sql").read_text(encoding="utf8"))
+            ctx = """SET pacc.tenant_id='101'; SET pacc.sujeto='presupuesto';
+                     SET pacc.correlacion='anterior'; SET pacc.ip='127.0.0.1';"""
+            project = db.sql("SELECT proyecto_id FROM pacc.proyecto WHERE tenant_id=101 AND ejercicio_id=1001")
+            source = db.sql("SELECT fuente_id FROM pacc.fuente WHERE tenant_id=101 AND ejercicio_id=1001")
+            create = """INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,
+                proyecto_id,fuente_id,monto,sujeto) VALUES"""
+            db.sql(ctx + create + f"""
+                (101,1001,'DOP','INSTITUCIONAL',NULL,NULL,NULL,100,'presupuesto'),
+                (101,1001,'DOP','DEPARTAMENTAL',11,NULL,NULL,10,'presupuesto'),
+                (101,1001,'DOP','PROYECTO',NULL,{project},{source},500,'presupuesto');""", "pacc_app")
+            db.sql(ctx + f"""SELECT pacc.reservar_presupuesto(101,1001,'DOP',11,{project},{source},
+                    'REQ-1',1,5,'previa','presupuesto');""")
+            history = """SELECT * FROM pacc.movimiento_presupuestario ORDER BY techo_id;
+                         SELECT * FROM pacc.operacion_presupuestaria;
+                         SELECT * FROM pacc.revision_techo WHERE revision=1 AND techo_id<=3 ORDER BY techo_id;"""
+            original = db.sql(history)
+            apply("")
+            self.assertEqual(db.sql(history), original)
+            db.sql(ctx + "UPDATE pacc.techo SET monto=10,revision=revision+1 WHERE fuente_id IS NOT NULL;" +
+                   create + f"""(101,1001,'DOP','PROYECTO',NULL,{project},NULL,10,'presupuesto'),
+                            (101,1001,'DOP','PARTICIPACION',11,{project},NULL,10,'presupuesto');""", "pacc_app")
+            self.assertEqual(db.sql(history), original)
+            self.assertEqual(db.sql("SELECT count(*) FROM pacc.techo WHERE reservado=5"), "5")
+            self.assertEqual(db.sql("SELECT count(*) FROM pacc.operacion_presupuestaria"), "1")
+            self.assertEqual(db.sql("SELECT count(*) FROM pacc.movimiento_presupuestario"), "3")
+            self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE entidad='techo'"), "6")
+
+    def test_anual_y_proyecto_compartido(self):
+        with database() as db:
+            for fixture in ("clasificadores", "reservas_requerimientos"):
+                db.sql((ROOT / f"tests/Fixtures/{fixture}.sql").read_text(encoding="utf8"))
+            ctx = """SET pacc.tenant_id='101'; SET pacc.sujeto='presupuesto';
+                     SET pacc.correlacion='reparto'; SET pacc.ip='127.0.0.1';"""
+            db.sql(ctx + """INSERT INTO pacc.organizacion(tenant_id,nodo_id,tipo,codigo,nombre,padre_id)
+                VALUES(101,17,'departamento','D3','Finanzas',10);
+                INSERT INTO pacc.proyecto(tenant_id,ejercicio_id,codigo,nombre)
+                VALUES (101,1001,'PR-02','Segundo')""")
+            project, other = db.sql("SELECT proyecto_id FROM pacc.proyecto WHERE tenant_id=101 "
+                                    "AND ejercicio_id=1001 ORDER BY codigo").splitlines()
+            source = db.sql("SELECT fuente_id FROM pacc.fuente WHERE tenant_id=101 AND ejercicio_id=1001")
+
+            def cap(level, amount, dept="NULL", proj="NULL", fund="NULL"):
+                return f"""INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,
+                    proyecto_id,fuente_id,monto,sujeto) VALUES
+                    (101,1001,'DOP','{level}',{dept},{proj},{fund},{amount},'presupuesto');"""
+
+            def denied(query, state="PB003", detail=None):
+                match = f"IF position('{detail}' in SQLERRM)=0 THEN RAISE; END IF;" if detail else "NULL;"
+                db.sql(ctx + f"""DO $$ BEGIN {query}
+                        RAISE EXCEPTION 'El reparto debía rechazarse';
+                    EXCEPTION WHEN SQLSTATE '{state}' THEN {match} END $$;""")
+
+            denied(cap("DEPARTAMENTAL", 1, 11))
+            db.sql(ctx + cap("INSTITUCIONAL", 1000000) + cap("DEPARTAMENTAL", 700000, 11))
+            denied(cap("DEPARTAMENTAL", "300000.01", 12), detail="300000.00")
+            denied(cap("DEPARTAMENTAL", 600000, 12), detail="300000.00")
+
+            def assign(dept):
+                return db.sql(ctx + f"""BEGIN;
+                    DO $$ BEGIN {cap("DEPARTAMENTAL", 200000, dept)}
+                        PERFORM pg_sleep(0.25);
+                    EXCEPTION WHEN SQLSTATE 'PB003' THEN NULL; END $$;
+                    COMMIT;""", "pacc_app")
+
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(assign, (12, 17)))
+            self.assertEqual(db.sql("SELECT sum(monto) FROM pacc.techo WHERE nivel='DEPARTAMENTAL'"), "900000.00")
+            missing = int(db.sql("SELECT CASE WHEN min(departamento_id)=12 THEN 17 ELSE 12 END "
+                                 "FROM pacc.techo WHERE departamento_id<>11"))
+            db.sql(ctx + cap("DEPARTAMENTAL", 100000, missing))
+            db.sql(ctx + """UPDATE pacc.techo SET monto=CASE departamento_id WHEN 11 THEN 400000
+                WHEN 12 THEN 350000 ELSE 250000 END,revision=revision+1 WHERE nivel='DEPARTAMENTAL';""")
+            denied(cap("PROYECTO", "1000000.01", proj=project))
+            denied(cap("PROYECTO", 5000000, proj=project, fund=source))
+            db.sql(ctx + cap("PROYECTO", 350000, proj=project) + cap("PROYECTO", 350000, proj=other)
+                   + cap("PARTICIPACION", 200000, 11, project) + cap("PARTICIPACION", 100000, 12, project))
+            denied(cap("PARTICIPACION", 60000, 17, project))
+            denied(cap("PARTICIPACION", 210000, 11, other))
+            denied(cap("PROYECTO", 5000000, proj=project, fund=source))
+            db.sql(ctx + cap("PARTICIPACION", 50000, 17, project)
+                   + cap("PROYECTO", 350000, proj=project, fund=source))
+            for condition, amount in [("nivel='INSTITUCIONAL'", "999999.99"),
+                                      ("nivel='DEPARTAMENTAL' AND departamento_id=11", 199999),
+                                      (f"nivel='PROYECTO' AND proyecto_id={project} AND fuente_id IS NULL", 349999)]:
+                denied(f"UPDATE pacc.techo SET monto={amount},revision=revision+1 WHERE {condition};")
+
+            def reserve(number, amount):
+                return f"""pacc.reservar_presupuesto(101,1001,'DOP',11,{project},{source},
+                    'REQ-{number}',1,{amount},'op-{number}','presupuesto')"""
+
+            for _ in range(2):
+                db.sql(ctx + "SELECT " + reserve(1, 120000))
+            self.assertEqual(db.sql("SELECT count(*),sum(monto) FROM pacc.operacion_presupuestaria"), "1|120000.00")
+            self.assertEqual(db.sql(ctx + f"""SELECT string_agg(disponible::text,',' ORDER BY ordinality)
+                FROM pacc.techos_aplicables(101,1001,'DOP',11,{project},{source}) WITH ORDINALITY"""),
+                "880000.00,280000.00,230000.00,80000.00,230000.00")
+            denied("PERFORM " + reserve(2, 90000) + ";", "P9001")
+            denied("UPDATE pacc.techo SET monto=0,revision=revision+1 WHERE nivel='PARTICIPACION' "
+                   "AND departamento_id=11;", "23514")
+            self.assertEqual(db.sql("SELECT count(*) FROM pacc.movimiento_presupuestario"), "5")
 
 
 if __name__ == "__main__":
