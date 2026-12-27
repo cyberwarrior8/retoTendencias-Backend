@@ -25,6 +25,7 @@ def operation(data, **patch):
 
 
 class EscenarioBorrador(unittest.TestCase):
+    fixtures_iniciales = ("cabeceras",)
     request = test_periodos.Periodos.request
     accounts = {A: "USER_A", B: "USER_B", ADMIN: "ADMIN_A", "plataforma": "PLATFORM"}
 
@@ -60,7 +61,8 @@ class EscenarioBorrador(unittest.TestCase):
             db.reapply(*series)
             if "031_procesos" in series:
                 db.sql((ROOT / "tests/Fixtures/modalidades.sql").read_text(encoding="utf8"))
-            db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))
+            for fixture in self.fixtures_iniciales:
+                db.sql((ROOT / f"tests/Fixtures/{fixture}.sql").read_text(encoding="utf8"))
             if getattr(self, "distribuir", False):
                 db.sql((ROOT / "tests/Fixtures/reparto.sql").read_text(encoding="utf8"))
             with keycloak(folder, passwords, lambda realm: self.configure(realm, passwords)) as issuer, \
