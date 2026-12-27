@@ -10,7 +10,7 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
 {
     private const string Campos = """
         usuario_id,tenant_id,nombre,correo,departamento_id,estado,
-        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos,rol_inicial,permisos_iniciales
+        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos,rol_inicial,permisos_iniciales,alta_temporal
         """;
 
     public Task<Usuario[]> ConsultarAsync(SesionAutorizada actor, long? id, CancellationToken ct) =>
@@ -92,15 +92,45 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
             row.GetString(5), row.GetString(6), row.GetInt64(7), row.GetString(8),
             row.IsDBNull(9) ? null : row.GetString(9), row.GetFieldValue<string[]>(14), row.GetString(10), row.GetString(11),
             row.IsDBNull(12) ? null : row.GetString(12), row.GetInt64(13),
-            row.IsDBNull(15) ? null : new AccesoInicial(row.GetString(15), row.GetFieldValue<string[]>(16)));
+            row.IsDBNull(15) ? null : new AccesoInicial(row.GetString(15), row.GetFieldValue<string[]>(16)),
+            row.GetBoolean(17));
+
+    public Task ValidarAltaAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct) =>
+        db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("""
+                SELECT EXISTS(SELECT FROM pacc.organizacion
+                    WHERE tenant_id=$1 AND tipo='departamento' AND nodo_id=$2 AND activa),
+                    EXISTS(SELECT FROM pacc.usuario WHERE tenant_id=$1 AND correo=$3),
+                    $4::text IS NULL OR EXISTS(SELECT FROM pacc.rol_delegable
+                        WHERE rol=$4 AND rol <> 'sin_rol' AND cardinality($5::text[]) BETWEEN 1 AND 64
+                        AND $5 <@ permisos AND cardinality($5)=(SELECT count(DISTINCT permiso) FROM unnest($5) permiso)
+                        AND NOT EXISTS(SELECT FROM unnest($5) permiso
+                            WHERE NOT (split_part(permiso,'.',1)||'.consultar')=ANY($5)))
+                """, c, tx);
+            cmd.Parameters.AddWithValue(actor.TenantId);
+            cmd.Parameters.AddWithValue(alta.DepartamentoId);
+            cmd.Parameters.AddWithValue(alta.Correo);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)alta.AccesoInicial?.Rol ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Text,
+                (object?)alta.AccesoInicial?.Permisos ?? DBNull.Value);
+            await using var row = await cmd.ExecuteReaderAsync(token);
+            if (!await row.ReadAsync(token) || !row.GetBoolean(0))
+                throw new FalloOperacion(422, "DEPARTAMENTO_INVALIDO", "departamentoId", "Seleccione un departamento vigente de su ámbito.");
+            if (!row.GetBoolean(2))
+                throw PermisosInvalidos();
+            if (row.GetBoolean(1))
+                throw new FalloOperacion(409, "CUENTA_EXISTENTE", "correo", "Ya existe una cuenta para estos datos.");
+            return true;
+        }, ct);
 
     public Task<Usuario> CrearAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand($"""
                 INSERT INTO pacc.usuario (tenant_id,nombre,correo,departamento_id,emisor,estado,pendiente,resultado,actor,
-                    rol_inicial,permisos_iniciales)
-                VALUES ($1,$2,$3,$4,$5,'invitado','invitar','IDP_PENDIENTE',$6,$7,$8) RETURNING {Campos}
+                    rol_inicial,permisos_iniciales,alta_temporal)
+                VALUES ($1,$2,$3,$4,$5,'invitado','temporal','IDP_PENDIENTE',$6,$7,$8,true) RETURNING {Campos}
                 """, c, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
             cmd.Parameters.AddWithValue(alta.Nombre);

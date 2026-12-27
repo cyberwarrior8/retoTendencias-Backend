@@ -1,10 +1,9 @@
-using System.Net.Mail;
 using Pacc.Application.Identity.Contracts;
 using Pacc.Application.Identity.Ports;
 
 namespace Pacc.Application.Identity.Commands;
 
-public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad proveedor)
+public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad proveedor, ClavesTemporales claves)
 {
     public Task<Usuario[]> ListarAsync(SesionAutorizada actor, CancellationToken ct)
     {
@@ -21,7 +20,88 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
         return usuario;
     }
 
-    public async Task<Usuario> InvitarAsync(SesionAutorizada actor, AltaUsuario datos, CancellationToken ct)
+    public async Task<VistaClave> PrepararAsync(SesionAutorizada actor, AltaUsuario datos, CancellationToken ct)
+    {
+        var alta = Normalizar(actor, datos);
+        await usuarios.ValidarAltaAsync(actor, alta, ct);
+        return claves.Preparar(actor, actor.TenantId, alta);
+    }
+
+    public async Task<Usuario> CrearAsync(SesionAutorizada actor, ConfirmacionClave datos, CancellationToken ct)
+    {
+        Autorizar(actor);
+        var (alta, clave) = claves.Consumir<AltaUsuario>(actor, actor.TenantId, datos);
+        var usuario = await usuarios.CrearAsync(actor, Normalizar(actor, alta), ct);
+        return await EmitirAsync(actor, usuario, clave, ct);
+    }
+
+    public async Task<VistaClave> PrepararCambioAsync(SesionAutorizada actor, long id, RevisionClave datos,
+        CancellationToken ct)
+    {
+        Autorizar(actor);
+        var usuario = await ConsultarAsync(actor, id, ct);
+        ValidarCambio(actor, usuario, datos.RevisionEsperada);
+        return claves.Preparar(actor, id, datos);
+    }
+
+    public async Task<Usuario> RestablecerAsync(SesionAutorizada actor, long id, ConfirmacionClave datos,
+        CancellationToken ct)
+    {
+        Autorizar(actor);
+        var (revision, clave) = claves.Consumir<RevisionClave>(actor, id, datos);
+        var usuario = await ConsultarAsync(actor, id, ct);
+        ValidarCambio(actor, usuario, revision.RevisionEsperada);
+        return await EmitirAsync(actor, usuario, clave, ct);
+    }
+
+    private static void ValidarCambio(SesionAutorizada actor, Usuario usuario, long revision)
+    {
+        ValidarDestino(actor, usuario);
+        if (!usuario.AltaTemporal || usuario.Estado != "invitado" || usuario.Pendiente is not (null or "temporal") ||
+            usuario.Revision != revision)
+            throw TransicionInvalida();
+        if (usuario.AccesoInicial is not null)
+            AdministrarRoles.ExigirDelegacion(actor);
+    }
+
+    private async Task<Usuario> EmitirAsync(SesionAutorizada actor, Usuario usuario, string clave, CancellationToken ct)
+    {
+        // Registrar la solicitud antes de habilitar una clave. El proveedor
+        // reserva primero una identidad sin credenciales que se puede reanudar.
+        usuario = await usuarios.CambiarAsync(actor, usuario.Id, usuario.Revision, async (actual, token) =>
+        {
+            ValidarCambio(actor, actual, usuario.Revision);
+            if (actual.Sujeto is null)
+            {
+                var reserva = await proveedor.ReservarAsync(new(actual.Emisor, actual.Cuenta, actual.Correo, null), token);
+                if (!reserva.Confirmado || reserva.Sujeto is null)
+                    return actual with { Resultado = reserva.Codigo };
+                actual = actual with { Sujeto = reserva.Sujeto };
+            }
+            else
+            {
+                var estado = await proveedor.ComprobarCambioAsync(actual.Emisor, actual.Sujeto, token);
+                if (estado.Codigo != "CAMBIO_REQUERIDO")
+                    throw new FalloOperacion(estado.Confirmado ? 409 : 503, "REVISAR_ACTIVACION");
+            }
+            return actual with { Pendiente = null, Resultado = "CLAVE_SOLICITADA" };
+        }, ct);
+        if (usuario.Sujeto is null)
+            return usuario;
+        return await usuarios.CambiarAsync(actor, usuario.Id, usuario.Revision, async (actual, token) =>
+        {
+            ValidarCambio(actor, actual, usuario.Revision);
+            var resultado = await proveedor.TemporalAsync(
+                new(actual.Emisor, actual.Cuenta, actual.Correo, actual.Sujeto), clave, token);
+            if (resultado.Codigo == "IDP_CUENTA_INCOMPATIBLE")
+                throw TransicionInvalida();
+            if (!resultado.Confirmado)
+                throw new FalloOperacion(503, resultado.Codigo);
+            return actual with { Resultado = "CAMBIO_REQUERIDO", Pendiente = null };
+        }, ct);
+    }
+
+    private static AltaUsuario Normalizar(SesionAutorizada actor, AltaUsuario datos)
     {
         Autorizar(actor);
         if (datos.AccesoInicial is { } acceso)
@@ -29,13 +109,8 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
             AdministrarRoles.ExigirDelegacion(actor);
             AdministrarRoles.Validar(acceso.Rol, acceso.Permisos);
         }
-        var correo = datos.Correo?.Trim().ToLowerInvariant();
-        if (correo is not { Length: > 0 and <= 254 } || !MailAddress.TryCreate(correo, out var mail)
-            || mail.Address != correo || !mail.Host.Contains('.') || correo.Any(c => c > 127 || char.IsControl(c)))
-            throw new FalloOperacion(422, campo: "correo", detalle: "Indique un correo válido.");
         ValidarDepartamento(actor, datos.DepartamentoId);
-        var creado = await usuarios.CrearAsync(actor, datos with { Nombre = Nombre(datos.Nombre), Correo = correo }, ct);
-        return await SincronizarAsync(actor, creado.Id, creado.Revision, ct);
+        return datos with { Nombre = ClavesTemporales.Nombre(datos.Nombre), Correo = ClavesTemporales.Correo(datos.Correo) };
     }
 
     public Task<Usuario> EditarAsync(SesionAutorizada actor, long id, EdicionUsuario datos, CancellationToken ct)
@@ -51,7 +126,7 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
                 throw TransicionInvalida();
             return Task.FromResult(usuario with
             {
-                Nombre = Nombre(datos.Nombre),
+                Nombre = ClavesTemporales.Nombre(datos.Nombre),
                 DepartamentoId = datos.DepartamentoId,
                 Resultado = "PERFIL_ACTUALIZADO"
             });
@@ -76,7 +151,7 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
                 ("desbloquear", "bloqueado") => "bloqueado",
                 ("desactivar", not "desactivado") => "desactivado",
                 ("recuperar", "activo") => "activo",
-                ("invitar", "invitado") => "invitado",
+                ("invitar", "invitado") when !actual.AltaTemporal => "invitado",
                 ("bloquear" or "desbloquear" or "desactivar" or "recuperar" or "invitar", _) => throw TransicionInvalida(),
                 _ => throw new FalloOperacion(422, campo: "accion", detalle: "Elija una acción de acceso válida.")
             };
@@ -89,7 +164,7 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
         usuarios.CambiarAsync(actor, id, revision, async (actual, token) =>
         {
             ValidarDestino(actor, actual);
-            if (actual.Pendiente is null)
+            if (actual.Pendiente is null or "temporal" || actual.AltaTemporal && actual.Pendiente == "invitar")
                 throw TransicionInvalida();
             var resultado = await proveedor.EjecutarAsync(actual, token);
             if (!resultado.Confirmado)
@@ -124,10 +199,6 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
         if (departamento <= 0 || actor.DepartamentoId is not null && actor.DepartamentoId != departamento)
             throw new FalloOperacion(422, "DEPARTAMENTO_INVALIDO", "departamentoId", "Seleccione un departamento vigente de su ámbito.");
     }
-
-    private static string Nombre(string? nombre) =>
-        nombre?.Trim() is { Length: > 0 and <= 150 } value && !value.Any(char.IsControl)
-            ? value : throw new FalloOperacion(422, campo: "nombre", detalle: "Use un nombre de 1 a 150 caracteres.");
 
     private static FalloOperacion TransicionInvalida() =>
         new(409, "TRANSICION_NO_DISPONIBLE", "accion", "Compruebe el estado y la acción pendiente.");
