@@ -84,8 +84,11 @@ class Procesos(EscenarioCompras):
 
     def modalidades_srs(self, db, data, result):
         sql = (ROOT / "tests/Fixtures/modalidades_srs.sql").read_text(encoding="utf-8")
+        db.sql("BEGIN; SET LOCAL TIME ZONE 'Pacific/Kiritimati';\n" + sql + "\nCOMMIT;")
         db.sql(sql)
-        db.sql(sql)
+        self.assertEqual(db.sql("""SELECT count(*) FROM pacc.modalidad_compra
+            WHERE tenant_id IN (101,202) AND codigo IN ('DEMO-A','DEMO-B')
+            AND hasta=(statement_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date - 1"""), "4")
         self.assertEqual([(m["codigo"], m["nombre"]) for m in self.request(COMPRAS, 200, MODALIDADES)], [
             ("CD", "Contratación Directa"),
             ("CM", "Compra Menor"),
