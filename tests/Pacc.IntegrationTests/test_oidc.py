@@ -173,6 +173,17 @@ class Oidc(unittest.TestCase):
     def apariencia(self, browser, issuer):
         # El formulario no recibe un identificador de cuenta para decidir su apariencia.
         page = browser.new_page(color_scheme="dark")
+        # Observar el primer fotograma del formulario aunque el recurso del tema se demore.
+        page.add_init_script("""requestAnimationFrame(function first() {
+            if (!document.querySelector('#kc-form-login')) return requestAnimationFrame(first);
+            window.firstScheme = getComputedStyle(document.documentElement).colorScheme;
+        });""")
+
+        def slow_script(route):
+            time.sleep(0.35)
+            route.continue_()
+
+        page.route("**/access.js", slow_script)
         try:
             for theme, expected in [(None, "light"), ("auto", "light"), ("light", "light"),
                                     ("dark", "dark"), ("system", "dark")]:
@@ -184,6 +195,8 @@ class Oidc(unittest.TestCase):
                 page.emulate_media(color_scheme="dark")
                 page.goto(issuer + "/protocol/openid-connect/auth?" + urlencode(params))
                 page.locator('main[data-entry="platform"]').wait_for(timeout=8000)
+                page.wait_for_function("!!window.firstScheme", timeout=3000)
+                self.assertEqual(page.evaluate("window.firstScheme"), expected)
                 self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"), expected)
                 page.emulate_media(color_scheme="light")
                 if theme == "system":

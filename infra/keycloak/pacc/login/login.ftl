@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>Acceso · PACC</title>
   <link rel="stylesheet" href="${url.resourcesPath}/access.css">
-  <script defer src="${url.resourcesPath}/access.js"></script>
+  <script src="${url.resourcesPath}/access.js"></script>
 </head>
 <body>
   <main class="access" data-api="${properties.paccApi!''}" data-portal="<#if realm.name == properties.paccRealm>pacc</#if>">
