@@ -26,7 +26,9 @@ internal static class UsuarioEndpoints
             var cuenta = await servicio.InvitarAsync(http.Sesion(), datos, ct);
             var ruta = $"{Ruta}/{cuenta.Id}";
             return cuenta.Pendiente is null ? Results.Created(ruta, cuenta) : Results.Accepted(ruta, cuenta);
-        }).WithName("InvitarUsuario").Produces<Usuario>(201).Produces<Usuario>(202).Respuestas();
+        }).WithName("InvitarUsuario")
+          .WithSummary("Invitar con acceso inicial opcional, aplicable al activar la cuenta")
+          .Produces<Usuario>(201).Produces<Usuario>(202).Respuestas();
         grupo.MapPut("/{id:long}", (long id, EdicionUsuario datos, HttpContext http, AdministrarUsuarios servicio, CancellationToken ct) =>
             servicio.EditarAsync(http.Sesion(), id, datos, ct)).WithName("EditarUsuario").Respuestas();
         grupo.MapPost("/{id:long}/acciones", async (long id, AccionUsuario datos, HttpContext http,

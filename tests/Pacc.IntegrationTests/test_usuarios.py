@@ -1,4 +1,5 @@
 """BE-01-03. Cuentas sintéticas, API, PostgreSQL, Keycloak y Mailpit desechables."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import html
 import json
@@ -14,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request
 
-from local_db import database
+from local_db import database, migrate
 from test_oidc import ROOT, SESSION, dev, keycloak, server, sign_in, sync_playwright
 
 USERS = "/api/v1/usuarios"
@@ -90,6 +91,40 @@ class Usuarios(unittest.TestCase):
                 self.assertTrue(body["correlationId"])
             return body
 
+    def test_migracion_acceso_inicial(self):
+        with database() as db:
+            migration = migrate.MIGRATIONS / "042_acceso_inicial.sql"
+            down = migration.with_suffix(".down.sql").read_text(encoding="utf8")
+            context = """BEGIN;
+                SET LOCAL pacc.ip='127.0.0.1';
+                SET LOCAL pacc.correlacion='invitacion';
+                SET LOCAL pacc.tenant_id='101';
+            """
+            db.sql(context + """
+                INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,estado,pendiente,
+                    resultado,actor,rol_inicial,permisos_iniciales)
+                VALUES (101,'Ensayo','matriz@example.invalid',11,'ensayo','invitado','invitar',
+                    'IDP_PENDIENTE','admin','consultor',ARRAY['usuarios.consultar','catalogo.consultar']);
+                UPDATE pacc.usuario SET pendiente=NULL,sujeto='nuevo',revision=revision+1,
+                    resultado='INVITACION_ENVIADA' WHERE emisor='ensayo';
+                COMMIT;
+            """, "pacc_app")
+            with self.assertRaises(subprocess.CalledProcessError):
+                db.sql("BEGIN;\n" + down + "\nCOMMIT;")
+            self.assertEqual(db.sql("SELECT tableoid::regclass,rol_inicial FROM pacc.usuario WHERE emisor='ensayo'"),
+                             "institucion_101.usuario|consultor")
+            db.sql("UPDATE pacc.rol_delegable SET permisos=array_remove(permisos,'catalogo.consultar') "
+                   "WHERE rol='consultor'")
+            result = db.sql(context + """
+                UPDATE pacc.usuario SET estado='activo',revision=revision+1,actor='nuevo',resultado='ACCESO_ACTIVADO'
+                WHERE emisor='ensayo' RETURNING estado,rol,cardinality(permisos),rol_inicial IS NULL,resultado;
+                COMMIT;
+            """, "pacc_app")
+            self.assertEqual(result, "activo|sin_rol|0|t|ACCESO_SIN_ASIGNACION")
+            db.sql("BEGIN;\n" + down + "\n" + migration.read_text(encoding="utf8") + "\nCOMMIT;")
+            self.assertEqual(db.sql("SELECT estado,rol,revision FROM pacc.usuario WHERE emisor='ensayo'"),
+                             "activo|sin_rol|3")
+
     def test_ciclo(self):
         secrets_map = {k: secrets.token_hex(24) for k in ("USER_A", "USER_B", "ADMIN_A", "OIDC_USERS")}
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db, mailpit() as (network, mailbox):
@@ -112,6 +147,7 @@ class Usuarios(unittest.TestCase):
                     with dev.HTTP.open(issuer + "/protocol/openid-connect/token", form) as reply:
                         self.access = json.load(reply)["access_token"]
                     self.check_flow(db, browser, issuer, mailbox, directory, grants)
+                    self.check_invitation(db, browser, issuer, mailbox)
                 browser.close()
 
     def check_flow(self, db, browser, issuer, mailbox, directory, grants):
@@ -173,6 +209,8 @@ class Usuarios(unittest.TestCase):
         self.request("/api/v1/instituciones", 403)
         self.request(resource, 422, edit, "PUT")
         self.request(USERS, 422, payload | {"departamentoId": 12}, "POST")
+        self.request(USERS, 403, payload | {"accesoInicial": {
+            "rol": "consultor", "permisos": ["usuarios.consultar"]}}, "POST")
         current = self.request(resource, 200, edit | {"departamentoId": 11}, "PUT")
         self.assertEqual(current["nombre"], edit["nombre"])
         edit["revisionEsperada"] = current["revision"]
@@ -237,6 +275,47 @@ class Usuarios(unittest.TestCase):
         where = " WHERE tenant_id=101 AND entidad='usuario' AND clave='" + str(invited["id"]) + "'"
         self.assertEqual(int(db.sql("SELECT count(*) FROM pacc.evento_auditoria" + where)), closed["revision"])
         self.assertNotIn(email, db.sql("SELECT posterior::text FROM pacc.evento_auditoria" + where))
+
+    def check_invitation(self, db, browser, issuer, mailbox):
+        email = "inicial@example.invalid"
+        access = {"rol": "consultor", "permisos": ["usuarios.consultar"]}
+        payload = {"nombre": "Acceso inicial", "correo": email, "departamentoId": 11, "accesoInicial": access}
+        for role, permissions in [("administrador", ["usuarios.administrar"]), ("sin_rol", []),
+                                  ("consultor", []), ("consultor", ["usuarios.consultar"] * 2),
+                                  ("planificador", ["requerimientos.editar"]), ("consultor", ["planes.consultar"])]:
+            self.request(USERS, 422, payload | {"accesoInicial": {"rol": role, "permisos": permissions}}, "POST")
+        self.assertFalse(any(row["correo"] == email for row in self.request()))
+        self.assertEqual(read(mailbox + "/api/v1/messages")["total"], 2)
+
+        pending = self.request(USERS, 202, payload, "POST", offline=True)
+        self.assertEqual((pending["estado"], pending["pendiente"], pending["accesoInicial"]),
+                         ("invitado", "invitar", access))
+        path = USERS + "/" + str(pending["id"])
+        for action in ("reintentar", "invitar"):
+            pending = self.request(path + "/acciones", 200, {
+                "accion": action, "revisionEsperada": pending["revision"]}, "POST")
+            self.assertEqual((pending["rol"], pending["permisos"], pending["accesoInicial"]), ("sin_rol", [], access))
+        password = secrets.token_hex(24)
+        change_password(browser, issuer, email, mailbox, 4, password)
+        self.tokens["invitado"] = sign_in(browser, issuer, email, password)["access_token"]
+        self.assertEqual(self.request(path)["estado"], "invitado")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sessions = list(pool.map(lambda _: self.request(SESSION, user="invitado"), range(2)))
+        for session in sessions:
+            self.assertEqual((session["rol"], session["departamentoId"]), ("consultor", 11))
+            self.assertCountEqual(session["permisos"], ["sesion.consultar", "usuarios.consultar"])
+        active = self.request(path)
+        self.assertEqual(active["revision"], pending["revision"] + 1)
+        self.assertNotIn("accesoInicial", active)
+        self.request(path, user="invitado")
+        events = db.sql("SELECT accion FROM pacc.evento_auditoria WHERE tenant_id=101 AND entidad='permisos' "
+                        f"AND clave='{pending['id']}' ORDER BY revision")
+        self.assertEqual(events.splitlines(), ["ACCESO_PREVISTO", "PERMISOS_ASIGNADOS"])
+        failed = self.request(USERS, 202, payload | {"correo": "cancelada@example.invalid"}, "POST", offline=True)
+        closed = self.request(USERS + "/" + str(failed["id"]) + "/acciones", 202, {
+            "accion": "desactivar", "revisionEsperada": failed["revision"]}, "POST", offline=True)
+        self.assertEqual((closed["estado"], closed["rol"], closed["permisos"]), ("desactivado", "sin_rol", []))
+        self.assertNotIn("accesoInicial", closed)
 
 
 if __name__ == "__main__":

@@ -15,16 +15,26 @@ public sealed class AdministrarRoles(IRoles roles)
 
     public Task<Usuario> AsignarAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct)
     {
-        if (actor.Rol != "administrador" || actor.DepartamentoId is not null)
-            throw new FalloOperacion(403);
-        actor.Exigir("roles.administrar", actor.TenantId, null);
+        ExigirDelegacion(actor);
         if (asignacion.RevisionEsperada <= 0)
             throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Indique la revisión vigente.");
-        if (string.IsNullOrWhiteSpace(asignacion.Rol) || asignacion.Rol.Any(char.IsControl))
-            throw new FalloOperacion(422, campo: "rol", detalle: "Seleccione un rol de la matriz.");
-        if (asignacion.Permisos is null || asignacion.Permisos.Length > 64 ||
-            asignacion.Permisos.Any(p => string.IsNullOrWhiteSpace(p) || p.Any(char.IsControl)))
-            throw new FalloOperacion(422, campo: "permisos", detalle: "Revise los permisos seleccionados.");
+        Validar(asignacion.Rol, asignacion.Permisos);
         return roles.AsignarAsync(actor, id, asignacion, ct);
+    }
+
+    internal static void ExigirDelegacion(SesionAutorizada actor)
+    {
+        if (actor.TenantId <= 0 || actor.Rol != "administrador" || actor.DepartamentoId is not null)
+            throw new FalloOperacion(403);
+        actor.Exigir("roles.administrar", actor.TenantId, null);
+    }
+
+    internal static void Validar(string? rol, string[]? permisos)
+    {
+        if (string.IsNullOrWhiteSpace(rol) || rol.Any(char.IsControl))
+            throw new FalloOperacion(422, campo: "rol", detalle: "Seleccione un rol de la matriz.");
+        if (permisos is null || permisos.Length > 64 ||
+            permisos.Any(p => string.IsNullOrWhiteSpace(p) || p.Any(char.IsControl)))
+            throw new FalloOperacion(422, campo: "permisos", detalle: "Revise los permisos seleccionados.");
     }
 }

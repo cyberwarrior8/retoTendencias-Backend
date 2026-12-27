@@ -24,6 +24,11 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
     public async Task<Usuario> InvitarAsync(SesionAutorizada actor, AltaUsuario datos, CancellationToken ct)
     {
         Autorizar(actor);
+        if (datos.AccesoInicial is { } acceso)
+        {
+            AdministrarRoles.ExigirDelegacion(actor);
+            AdministrarRoles.Validar(acceso.Rol, acceso.Permisos);
+        }
         var correo = datos.Correo?.Trim().ToLowerInvariant();
         if (correo is not { Length: > 0 and <= 254 } || !MailAddress.TryCreate(correo, out var mail)
             || mail.Address != correo || !mail.Host.Contains('.') || correo.Any(c => c > 127 || char.IsControl(c)))
@@ -40,6 +45,8 @@ public sealed class AdministrarUsuarios(IUsuarios usuarios, IProveedorIdentidad 
         return usuarios.CambiarAsync(actor, id, datos.RevisionEsperada, (usuario, _) =>
         {
             ValidarDestino(actor, usuario);
+            if (usuario.AccesoInicial is not null && usuario.DepartamentoId != datos.DepartamentoId)
+                AdministrarRoles.ExigirDelegacion(actor);
             if (usuario.Pendiente is not null || usuario.Estado == "desactivado")
                 throw TransicionInvalida();
             return Task.FromResult(usuario with
