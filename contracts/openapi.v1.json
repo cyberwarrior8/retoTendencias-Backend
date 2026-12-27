@@ -108,6 +108,72 @@
         }
       }
     },
+    "/api/v1/acceso/seleccion": {
+      "post": {
+        "tags": [
+          "Pacc.Api"
+        ],
+        "summary": "Comprobar la selección temporal contra la membresía autenticada",
+        "operationId": "RecuperarSeleccion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecuperarSeleccion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoAcceso"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/sesion": {
       "get": {
         "tags": [
@@ -14643,6 +14709,19 @@
               "null",
               "string"
             ]
+          },
+          "referencia": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "codigoEsperado": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18458,6 +18537,18 @@
                 "$ref": "#/components/schemas/DiagnosticoDgcp"
               }
             ]
+          }
+        }
+      },
+      "RecuperarSeleccion": {
+        "required": [
+          "referencia"
+        ],
+        "type": "object",
+        "properties": {
+          "referencia": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

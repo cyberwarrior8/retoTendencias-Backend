@@ -15,7 +15,8 @@ using Pacc.Infrastructure.Persistence.Repositories;
 
 namespace Pacc.Api.Bootstrap;
 
-internal sealed record ConsultaAcceso(string? Institucion);
+internal sealed record ConsultaAcceso(string? Institucion, Guid? Referencia = null, string? CodigoEsperado = null);
+internal sealed record RecuperarSeleccion(Guid Referencia);
 internal sealed record ResultadoAcceso(string? Codigo);
 
 internal static class Identidad
@@ -90,6 +91,7 @@ internal static class Identidad
             };
         });
         builder.Services.AddScoped<AccesoInstitucional>();
+        builder.Services.AddSingleton<SeleccionesAcceso>();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
@@ -127,21 +129,46 @@ internal static class Identidad
     internal static void MapSesion(this WebApplication app)
     {
         app.UseRateLimiter();
-        app.MapPost(Consulta, async Task<IResult> (ConsultaAcceso datos, AccesoInstitucional acceso,
+        app.MapPost(Consulta, async Task<IResult> (ConsultaAcceso datos, AccesoInstitucional acceso, SeleccionesAcceso selecciones,
             HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             var criterio = datos.Institucion?.Trim();
-            if (string.IsNullOrEmpty(criterio) || criterio.Length > 200 || criterio.Any(char.IsControl))
+            if (string.IsNullOrEmpty(criterio) || criterio.Length > 200 || criterio.Any(char.IsControl) ||
+                datos.Referencia == Guid.Empty || datos.Referencia.HasValue != (datos.CodigoEsperado is not null))
                 return ApiProblem.Result(http, 400);
             try
             {
-                return Results.Ok(new ResultadoAcceso(await acceso.ResolverAsync(criterio, ct)));
+                var codigo = await acceso.ResolverAsync(criterio, ct);
+                if (datos.Referencia is { } id)
+                {
+                    if (codigo is null || codigo != datos.CodigoEsperado)
+                        return Results.Ok(new ResultadoAcceso(null));
+                    if (!selecciones.Guardar(id, codigo)) return ApiProblem.Result(http, 503);
+                }
+                return Results.Ok(new ResultadoAcceso(codigo));
             }
             catch (NpgsqlException) { return ApiProblem.Result(http, 503); }
         }).AllowAnonymous().RequireRateLimiting("directorio").WithName("ResolverInstitucion")
           .WithSummary("Resolver un código o nombre exacto de institución activa")
           .Produces<ResultadoAcceso>().Produces<ApiProblem>(400).Produces(429).Produces<ApiProblem>(503);
+
+        app.MapPost("/api/v1/acceso/seleccion", async Task<IResult> (RecuperarSeleccion datos,
+            SeleccionesAcceso selecciones, AccesoInstitucional acceso, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var actor = http.Sesion();
+            var codigo = selecciones.Leer(datos.Referencia);
+            try
+            {
+                if (codigo is null || actor.EsPlataforma() || !await acceso.CoincideAsync(actor.TenantId, codigo, ct))
+                    return ApiProblem.Result(http, 403);
+                return Results.Ok(new ResultadoAcceso(codigo));
+            }
+            catch (NpgsqlException) { return ApiProblem.Result(http, 503); }
+        }).RequireAuthorization().WithName("RecuperarSeleccion")
+          .WithSummary("Comprobar la selección temporal contra la membresía autenticada")
+          .Produces<ResultadoAcceso>().Produces<ApiProblem>(401).Produces<ApiProblem>(403).Produces<ApiProblem>(503);
 
         var requiereEntrada = app.Configuration["GatewayKey"] is not null;
         app.MapGet(Path, async Task<IResult> (HttpContext http, AccesoInstitucional acceso,

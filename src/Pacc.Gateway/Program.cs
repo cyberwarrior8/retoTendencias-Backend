@@ -29,7 +29,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 }));
 
 var app = builder.Build();
-app.UseCors();
+app.UseDirectoryCors();
 app.MapGet("/health", () => Results.Ok(new { status = "alive" }));
 app.MapGet("/health/ready", async (HttpContext context, HttpMessageInvoker client, CancellationToken ct) =>
 {

@@ -11,7 +11,8 @@ import sys
 import tempfile
 import time
 import unittest
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from uuid import uuid4
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request
 
@@ -21,7 +22,7 @@ sys.path.append(str(ROOT / ".local/python"))
 from playwright.sync_api import sync_playwright
 import dev
 from local_db import database
-from test_contract import get, server
+from test_contract import get, server, local_url, theme_endpoints
 
 SESSION = "/api/v1/sesion"
 ORIGIN = "http://localhost:5173"
@@ -40,11 +41,14 @@ def keycloak(folder, passwords, configure=None, network=None):
         configure(realm)
     config = folder / "pacc-realm.json"
     config.write_text(json.dumps(realm))
+    api = local_url()
     container = subprocess.check_output([
         "docker", "run", "--rm", "-d", "-p", "127.0.0.1::8080",
         *(["--network", network] if network else []),
+        "-e", "PACC_API=" + api + "/api/v1",
+        "-v", f"{ROOT / 'infra/keycloak/pacc'}:/opt/keycloak/themes/pacc:ro",
         "-v", f"{config}:/opt/keycloak/data/import/pacc-realm.json:ro",
-        image, "start-dev", "--import-realm"
+        image, "start-dev", "--import-realm", "--spi-theme--default=pacc"
     ], text=True).strip()
     try:
         address = subprocess.check_output(["docker", "port", container, "8080/tcp"], text=True).strip()
@@ -58,7 +62,11 @@ def keycloak(folder, passwords, configure=None, network=None):
                 time.sleep(1)
         else:
             raise RuntimeError("Keycloak no respondió en el entorno de ensayo")
-        yield issuer
+        theme_endpoints[issuer] = api
+        try:
+            yield issuer
+        finally:
+            theme_endpoints.pop(issuer, None)
     finally:
         subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
 
@@ -76,6 +84,7 @@ def sign_in(browser, issuer, username, password, second_factor=None):
         page.goto(endpoint + "auth?" + urlencode(params))
         if not page.url.startswith(issuer + "/"):
             raise RuntimeError("Emisor inesperado")
+        page.locator('main[data-portal="pacc"]').wait_for(timeout=8000)
         page.locator("#username").fill(username)
         page.locator("#password").fill(password)
         page.locator("#kc-login").click()
@@ -109,7 +118,9 @@ class Oidc(unittest.TestCase):
         dev.LOCAL.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as temp:
             folder = Path(temp)
-            with keycloak(folder, passwords) as issuer, database() as db, sync_playwright() as playwright:
+            # Simular un volumen inicializado antes de que el realm declarara su tema.
+            with keycloak(folder, passwords, lambda realm: realm.pop("loginTheme")) as issuer, \
+                    database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 members = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf-8"))
                 members["emisor"] = issuer
@@ -139,6 +150,7 @@ class Oidc(unittest.TestCase):
                         status, _, data = get(base, SESSION + "?tenantId=999&rol=administrador", token, entry)
                         self.assertEqual(status, 200)
                         self.assertEqual(data, members["miembros"][index])
+                    self.seleccion(base, issuer, token)
                     # El nombre de B coincide con el código que identifica a A al entrar por su nombre completo.
                     db.sql("UPDATE pacc.institucion SET nombre='A' WHERE tenant_id=202")
                     self.assertEqual(db.sql("SELECT pacc.codigo_acceso('Institución A')"), "A")
@@ -156,6 +168,43 @@ class Oidc(unittest.TestCase):
                     status, _, data = get(base, SESSION, token)
                     self.assertEqual(status, 401)
                     self.assertEqual(data["code"], "SESION_REQUERIDA")
+
+    def seleccion(self, base, issuer, token):
+        directory = "/api/v1/acceso/institucion"
+        selected = "/api/v1/acceso/seleccion"
+        kc = issuer.split("/realms/")[0]
+        for path, origin, expected in [(directory, kc, kc), (selected, kc, None), (SESSION, kc, None),
+                                       (directory, "https://otro.invalid", None)]:
+            req = Request(base + path, method="OPTIONS", headers={
+                "Origin": origin, "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type"})
+            with dev.HTTP.open(req, timeout=5) as response:
+                self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), expected)
+
+        def post(path, body, expected, authenticated=False):
+            request = Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            if authenticated:
+                request.add_header("Authorization", "Bearer " + token)
+            try:
+                response = dev.HTTP.open(request, timeout=5)
+            except HTTPError as error:
+                response = error
+            with response:
+                self.assertEqual(response.status, expected)
+                if expected == 200:
+                    self.assertIn("no-store", response.headers["Cache-Control"])
+                    return json.load(response)["codigo"]
+
+        a, b = ({"referencia": str(uuid4())} for _ in range(2))
+        post(directory, a | {"institucion": "A"}, 400)
+        self.assertIsNone(post(directory, a | {"institucion": "A", "codigoEsperado": "B"}, 200))
+        post(selected, a, 403, True)
+        for ref, code in ((a, "A"), (b, "B")):
+            self.assertEqual(post(directory, ref | {"institucion": "Institución " + code,
+                                                   "codigoEsperado": code}, 200), code)
+        post(selected, a, 401)
+        post(selected, b, 403, True)
+        self.assertEqual(post(selected, a, 200, True), "A")
 
 
 if __name__ == "__main__":

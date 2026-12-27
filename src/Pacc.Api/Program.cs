@@ -12,7 +12,7 @@ if (builder.Environment.IsDevelopment())
 
 var app = builder.Build();
 app.UseContractErrors();
-app.UseCors();
+app.UseDirectoryCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapLocalHealth();
