@@ -76,12 +76,19 @@ public sealed class Reportes(BaseInstitucional db) : IReportes
             ), hechos AS (
                 SELECT g.departamento_id,g.version_id,g.grupo_id,g.trimestre::integer AS trimestre,
                     'plan'::text AS tipo,g.importe,NULL::numeric AS cantidad,
-                    NULL::bigint AS registro_id,NULL::bigint AS origen_id,NULL::date AS fecha
+                    NULL::bigint AS registro_id,NULL::bigint AS origen_id,NULL::date AS fecha,
+                    NOT EXISTS (
+                        SELECT FROM pacc.origen_plan o
+                        JOIN pacc.origen_compra c USING (tenant_id,requerimiento_id,linea_id,trimestre)
+                        JOIN pacc.proceso_compra p ON (p.tenant_id,p.proceso_id)=(c.tenant_id,c.proceso_id)
+                        WHERE (o.tenant_id,o.version_id,o.grupo_id)=(g.tenant_id,g.version_id,g.grupo_id)
+                            AND p.creado<=v.corte
+                    ) AS pendiente_inicio
                 FROM pacc.grupo_plan g JOIN vigente v ON v.version_id=g.version_id
                 WHERE g.tenant_id=$1 AND g.periodo_id=$2 AND ($4 IS NULL OR g.departamento_id=$4)
                 UNION ALL
                 SELECT g.departamento_id,p.version_id,p.grupo_id,extract(quarter FROM r.fecha)::integer,
-                    r.tipo,r.importe,r.cantidad,r.registro_id,r.origen_id,r.fecha
+                    r.tipo,r.importe,r.cantidad,r.registro_id,r.origen_id,r.fecha,false
                 FROM pacc.registro_ejecucion r
                 JOIN pacc.solicitud_compra s USING (tenant_id,solicitud_id,expediente_id)
                 JOIN pacc.proceso_compra p USING (tenant_id,proceso_id)
@@ -108,7 +115,8 @@ public sealed class Reportes(BaseInstitucional db) : IReportes
             if (!row.IsDBNull(3))
                 hechos.Add(new(row.GetInt64(3), row.GetInt64(4), row.GetInt64(5), row.GetInt32(6), row.GetString(7),
                     row.GetDecimal(8), row.IsDBNull(9) ? null : row.GetDecimal(9), row.IsDBNull(10) ? null : row.GetInt64(10),
-                    row.IsDBNull(11) ? null : row.GetInt64(11), row.IsDBNull(12) ? null : row.GetFieldValue<DateOnly>(12)));
+                    row.IsDBNull(11) ? null : row.GetInt64(11), row.IsDBNull(12) ? null : row.GetFieldValue<DateOnly>(12),
+                    row.GetBoolean(13)));
         }
         while (await row.ReadAsync(token));
         return new FuentePanel(periodo, departamentos, version, corte, hechos.ToArray());

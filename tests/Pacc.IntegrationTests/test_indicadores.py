@@ -5,27 +5,29 @@ from datetime import datetime, timedelta, timezone
 import unittest
 
 from escenario_aprobacion import A, ADMIN, USERS
-from escenario_compras import COMPRAS
+from escenario_compras import COMPRAS, compra
+from escenario_ejecucion import documento
+from test_lineas import PAPER
 from escenario_reportes import AUDITOR, AUTORIDAD, AUTORIDAD_B, CONSULTOR, OPCIONES, EscenarioReportes
 from test_envio import CONTEXT, balances
 
 
-def cifras(plan, ejecutado, desviacion, porcentaje, variacion, pendiente, cumplimiento, dias):
+def cifras(plan, ejecutado, desviacion, porcentaje, variacion, pendiente, cumplimiento, dias, lineas):
     return {"estado": "con_datos" if plan is not None else "sin_datos", "planificado": plan,
             "ejecutado": ejecutado, "desviacion": desviacion, "porcentajeEjecucion": porcentaje,
             "variacion": variacion, "pendientePago": pendiente, "cumplimiento": cumplimiento,
-            "tiempoMedioDias": dias}
+            "tiempoMedioDias": dias, "lineasPendientesInicio": lineas}
 
 
-VACIO = cifras(None, None, None, None, None, None, None, None)
+VACIO = cifras(None, None, None, None, None, None, None, None, None)
 # La única orden completa es OC-1. Las primeras recepciones tardan 2, 5 y 7 días.
-TOTAL = cifras("50.06", "6.00", "-44.06", "11.99", "-88.01", "5.00", "25.00", "4.67")
-D11 = cifras("30.03", "5.00", "-25.03", "16.65", "-83.35", "2.00", "50.00", "3.50")
-D12 = cifras("20.03", "1.00", "-19.03", "4.99", "-95.01", "3.00", "0.00", "7.00")
+TOTAL = cifras("50.06", "6.00", "-44.06", "11.99", "-88.01", "5.00", "25.00", "4.67", 4)
+D11 = cifras("30.03", "5.00", "-25.03", "16.65", "-83.35", "2.00", "50.00", "3.50", 4)
+D12 = cifras("20.03", "1.00", "-19.03", "4.99", "-95.01", "3.00", "0.00", "7.00", 0)
 TRIMESTRES = {
-    1: cifras("20.02", "4.00", "-16.02", "19.98", "-80.02", "4.50", "33.33", "4.67"),
-    2: cifras("30.04", "0.50", "-29.54", "1.66", "-98.34", "0.50", "0.00", None),
-    3: cifras("0.00", "1.50", "1.50", None, None, "0.00", None, None),
+    1: cifras("20.02", "4.00", "-16.02", "19.98", "-80.02", "4.50", "33.33", "4.67", 3),
+    2: cifras("30.04", "0.50", "-29.54", "1.66", "-98.34", "0.50", "0.00", None, 1),
+    3: cifras("0.00", "1.50", "1.50", None, None, "0.00", None, None, 0),
     4: VACIO,
 }
 
@@ -33,6 +35,36 @@ TRIMESTRES = {
 class Indicadores(EscenarioReportes):
     def test_indicadores(self):
         self.ejecutar("037_reportes", self.verificar)
+
+    def test_dos_lineas(self):
+        self.ejecutar("037_reportes", self.dos_lineas)
+
+    def dos_lineas(self, db):
+        self.aprobar_presupuesto(self.aprobar_area(11, PAPER))
+        version = self.consolidar(self.nueva())["version"]
+        self.perfil(AUTORIDAD, "autoridad")
+        self.publicar_version(version["versionId"])
+        reserved = balances(db)
+        rows = self.lineas()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(self.panel()["total"]["lineasPendientesInicio"], 2)
+        cab = self.solicitud(self.oficina(rows))
+        order = self.registrar(cab, documento(cab, "orden", "OC", "5.01", "0.5"))
+        receipt = self.registrar(cab, documento(cab, "recepcion", "REC", "5.01", "0.5", order["registroId"]))
+        self.registrar(cab, documento(cab, "factura", "FAC", "5.01", None, receipt["registroId"]))
+        before = self.panel()
+        self.assertEqual(before["total"]["lineasPendientesInicio"], 1)
+        self.assertEqual(before["total"]["pendientePago"], "5.01")
+        self.assertEqual(self.panel(CONSULTOR, trimestre=2)["total"]["lineasPendientesInicio"], 1)
+        self.iniciar(compra(self.oficina(rows, trimestre=2)))
+        after = self.panel()
+        self.assertEqual(after["total"]["lineasPendientesInicio"], 0)
+        self.assertEqual(after["total"]["pendientePago"], "5.01")
+        self.assertEqual(self.panel(corte=before["corte"]), before)
+        self.assertEqual(balances(db), reserved)
+        self.nueva_publicacion()
+        self.assertEqual(self.panel()["total"], after["total"] | {
+            "planificado": "40.06", "desviacion": "-40.06"})
 
     def verificar(self, db):
         self.muestra(db)
@@ -70,7 +102,7 @@ class Indicadores(EscenarioReportes):
         vigente = self.panel()
         self.assertNotEqual(nueva["versionId"], actual["versionId"])
         self.assertEqual(vigente["versionId"], nueva["versionId"])
-        self.assertEqual(vigente["total"], cifras("70.09", "6.00", "-64.09", "8.56", "-91.44", "5.00", "25.00", "4.67"))
+        self.assertEqual(vigente["total"], cifras("70.09", "6.00", "-64.09", "8.56", "-91.44", "5.00", "25.00", "4.67", 4))
         self.assertEqual(self.panel(corte=actual["corte"]), actual)
 
         self.corte_en_espera(db, actual)
@@ -126,7 +158,7 @@ class Indicadores(EscenarioReportes):
                 self.assertCountEqual([d["departamentoId"] for d in result["departamentos"]], departamentos)
         # La factura de abril solo tiene saldo de 0.50 tras el pago de julio.
         combined = self.panel(AUDITOR, departamentoId=11, trimestre=2, moneda="DOP")
-        expected = cifras("15.02", "0.50", "-14.52", "3.33", "-96.67", "0.50", None, None)
+        expected = cifras("15.02", "0.50", "-14.52", "3.33", "-96.67", "0.50", None, None, 1)
         self.assertEqual(combined["total"], expected)
         self.assertEqual(combined["trimestres"], [{"trimestre": 2, "total": expected}])
         [item] = combined["departamentos"]
@@ -144,13 +176,13 @@ class Indicadores(EscenarioReportes):
         self.assertEqual(scoped["total"], D11)
         self.assertEqual(scoped["departamentos"], [visible | {"total": D11}])
         self.assertEqual(scoped["trimestres"][0]["total"],
-                         cifras("15.01", "3.00", "-12.01", "19.99", "-80.01", "1.50", "50.00", "3.50"))
+                         cifras("15.01", "3.00", "-12.01", "19.99", "-80.01", "1.50", "50.00", "3.50", 3))
         self.panel(CONSULTOR, 404, departamentoId=12)
         self.panel(AUTORIDAD_B, 404, periodoId=self.periodo_a)
         self.panel(status=404, periodoId=self.periodo_b)
         self.panel(status=404, departamentoId=22)
         other = self.panel(AUTORIDAD_B, periodoId=self.periodo_b)
-        self.assertEqual(other["total"], cifras("2.50", "2.50", "0.00", "100.00", "0.00", "0.00", "100.00", "0.00"))
+        self.assertEqual(other["total"], cifras("2.50", "2.50", "0.00", "100.00", "0.00", "0.00", "100.00", "0.00", 0))
         self.assertEqual([d["departamentoId"] for d in other["departamentos"]], [22])
         empty = self.panel(periodoId=self.periodo_usd, moneda="USD")
         self.assertEqual(empty["periodo"], periodos[self.periodo_usd])
@@ -177,9 +209,9 @@ class Indicadores(EscenarioReportes):
         self.assertEqual(before["total"], VACIO)
         published = self.panel(corte=self.publicacion["instante"])
         self.assertEqual(published["versionId"], self.publicacion["versionId"])
-        self.assertEqual(published["total"], cifras("50.06", "0.00", "-50.06", "0.00", "-100.00", "0.00", None, None))
+        self.assertEqual(published["total"], cifras("50.06", "0.00", "-50.06", "0.00", "-100.00", "0.00", None, None, 7))
         self.assertEqual(self.panel(corte=self.antes_de_pagar)["total"],
-                         cifras("50.06", "0.00", "-50.06", "0.00", "-100.00", "11.00", "25.00", "4.67"))
+                         cifras("50.06", "0.00", "-50.06", "0.00", "-100.00", "11.00", "25.00", "4.67", 4))
         first = datetime.fromisoformat(self.primer_pago["creado"].replace("Z", "+00:00"))
         local = first.astimezone(timezone(timedelta(hours=-4)))
         paid = self.panel(corte=local.isoformat())

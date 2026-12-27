@@ -16710,7 +16710,8 @@
           "variacion",
           "pendientePago",
           "cumplimiento",
-          "tiempoMedioDias"
+          "tiempoMedioDias",
+          "lineasPendientesInicio"
         ],
         "type": "object",
         "properties": {
@@ -16764,6 +16765,15 @@
               "null",
               "string"
             ]
+          },
+          "lineasPendientesInicio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
