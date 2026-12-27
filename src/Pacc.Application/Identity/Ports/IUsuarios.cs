@@ -12,6 +12,8 @@ public interface IUsuarios
 
 public interface IProveedorIdentidad
 {
+    Task<ResultadoProveedor> ReservarAsync(CuentaTemporal cuenta, CancellationToken ct);
+    Task<ResultadoProveedor> ComprobarCambioAsync(string emisor, string sujeto, CancellationToken ct);
     Task<ResultadoProveedor> TemporalAsync(CuentaTemporal cuenta, string clave, CancellationToken ct);
     Task<ResultadoProveedor> EjecutarAsync(Usuario usuario, CancellationToken ct);
 }

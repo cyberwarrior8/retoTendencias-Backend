@@ -10,8 +10,14 @@ namespace Pacc.Infrastructure.Identity;
 public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? secreto, bool desarrollo)
     : IProveedorIdentidad
 {
-    private sealed record Cuenta(string Id, string Username, string? Email, string[]? RequiredActions);
+    private sealed record Cuenta(string Id, string Username, string? Email, string[]? RequiredActions, bool Enabled);
     private sealed record Destino(string Emisor, string Cuenta, string Correo, string? Sujeto, string? Pendiente);
+
+    public Task<ResultadoProveedor> ReservarAsync(CuentaTemporal cuenta, CancellationToken ct) =>
+        EjecutarAsync(new(cuenta.Emisor, cuenta.Cuenta, cuenta.Correo, null, "reservar"), null, ct);
+
+    public Task<ResultadoProveedor> ComprobarCambioAsync(string issuer, string sujeto, CancellationToken ct) =>
+        EjecutarAsync(new(issuer, "", "", sujeto, "comprobar"), null, ct);
 
     public Task<ResultadoProveedor> TemporalAsync(CuentaTemporal cuenta, string clave, CancellationToken ct) =>
         EjecutarAsync(new(cuenta.Emisor, cuenta.Cuenta, cuenta.Correo, cuenta.Sujeto, "temporal"), clave, ct);
@@ -55,6 +61,8 @@ public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? sec
             }
 
             // Solo asociar el identificador interno aleatorio de esta alta. Nunca buscar por correo.
+            if (sujeto is null && usuario.Pendiente is "temporal" or "comprobar")
+                return new(false, null, "IDP_CUENTA_INCOMPATIBLE");
             if (sujeto is null)
             {
                 using var consulta = await Enviar(HttpMethod.Get, usuarios + "?exact=true&username=" + Uri.EscapeDataString(usuario.Cuenta));
@@ -68,52 +76,79 @@ public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? sec
                     return new(true, null, "CUENTA_DESACTIVADA");
                 else
                 {
-                    object perfil = clave is null ? new
+                    var reserva = usuario.Pendiente == "reservar";
+                    object perfil = new
                     {
                         username = usuario.Cuenta,
                         email = usuario.Correo,
-                        enabled = true,
+                        enabled = !reserva,
                         emailVerified = false,
                         firstName = "Usuario",
                         lastName = "PACC",
-                        requiredActions = new[] { "VERIFY_EMAIL", "UPDATE_PASSWORD" }
-                    } : new
-                    {
-                        username = usuario.Cuenta,
-                        email = usuario.Correo,
-                        enabled = true,
-                        emailVerified = false,
-                        firstName = "Usuario",
-                        lastName = "PACC",
-                        requiredActions = new[] { "UPDATE_PASSWORD" },
-                        credentials = new[] { new { type = "password", temporary = true, value = clave } }
+                        requiredActions = reserva ? new[] { "UPDATE_PASSWORD" } : new[] { "VERIFY_EMAIL", "UPDATE_PASSWORD" }
                     };
                     using var alta = await Enviar(HttpMethod.Post, usuarios, perfil);
                     if (alta.StatusCode == HttpStatusCode.Conflict)
                         return new(false, null, "IDP_CUENTA_INCOMPATIBLE");
                     alta.EnsureSuccessStatusCode();
                     sujeto = alta.Headers.Location?.Segments.LastOrDefault();
-                    if (clave is not null && Guid.TryParse(sujeto, out _))
-                        return new(true, sujeto, "CAMBIO_REQUERIDO");
                 }
             }
             if (!Guid.TryParse(sujeto, out _))
                 return new(false, usuario.Sujeto, "IDP_CUENTA_INCOMPATIBLE");
 
             var ruta = usuarios + "/" + Uri.EscapeDataString(sujeto);
-            if (clave is not null)
+            if (usuario.Pendiente == "reservar")
+                return new(true, sujeto, "CUENTA_RESERVADA");
+
+            async Task<Cuenta?> Consultar()
             {
-                // Si ya cambió la contraseña no se permite restablecerla desde el alta,
-                // aunque la aplicación todavía no haya recibido el primer acceso.
                 using var consulta = await Enviar(HttpMethod.Get, ruta);
                 consulta.EnsureSuccessStatusCode();
-                var actual = await consulta.Content.ReadFromJsonAsync<Cuenta>(token);
-                if (actual?.Id != sujeto || actual.Username != usuario.Cuenta || actual.Email != usuario.Correo ||
-                    actual.RequiredActions?.Contains("UPDATE_PASSWORD") != true)
+                return await consulta.Content.ReadFromJsonAsync<Cuenta>(token);
+            }
+
+            if (usuario.Pendiente == "comprobar")
+            {
+                var actual = await Consultar();
+                return actual is { Enabled: true, RequiredActions: [] } && actual.Id == sujeto
+                    ? new(true, sujeto, "ACCESO_CONFIRMADO")
+                    : new(false, sujeto, "CAMBIO_REQUERIDO");
+            }
+            if (clave is not null)
+            {
+                bool Pendiente(Cuenta? cuenta) => cuenta?.Id == sujeto && cuenta.Username == usuario.Cuenta
+                    && cuenta.Email == usuario.Correo && cuenta.RequiredActions?.Contains("UPDATE_PASSWORD") == true;
+                var actual = await Consultar();
+                if (!Pendiente(actual))
                     return new(false, sujeto, "IDP_CUENTA_INCOMPATIBLE");
-                using var cambio = await Enviar(HttpMethod.Put, ruta + "/reset-password",
-                    new { type = "password", temporary = true, value = clave });
-                cambio.EnsureSuccessStatusCode();
+
+                // Detener nuevos accesos mientras se comprueba de nuevo la acción.
+                // Si el titular terminó entretanto, no sustituir su contraseña personal.
+                if (actual!.Enabled)
+                {
+                    using var pausa = await Enviar(HttpMethod.Put, ruta, new { enabled = false });
+                    pausa.EnsureSuccessStatusCode();
+                }
+                try
+                {
+                    var pausada = await Consultar();
+                    if (!Pendiente(pausada) || pausada!.Enabled)
+                        return new(false, sujeto, "IDP_CUENTA_INCOMPATIBLE");
+                    using var cambio = await Enviar(HttpMethod.Put, ruta + "/reset-password",
+                        new { type = "password", temporary = true, value = clave });
+                    cambio.EnsureSuccessStatusCode();
+                }
+                finally
+                {
+                    // El cliente puede haber cerrado la página durante el cambio.
+                    using var restaurar = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                    using var activar = new HttpRequestMessage(HttpMethod.Put, ruta);
+                    activar.Headers.Authorization = new AuthenticationHeaderValue("Bearer", acceso);
+                    activar.Content = JsonContent.Create(new { enabled = true });
+                    using var habilitada = await http.SendAsync(activar, restaurar.Token);
+                    habilitada.EnsureSuccessStatusCode();
+                }
                 return new(true, sujeto, "CAMBIO_REQUERIDO");
             }
             if (usuario.Pendiente is "invitar" or "recuperar")

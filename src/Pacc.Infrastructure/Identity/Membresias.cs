@@ -6,7 +6,8 @@ using Pacc.Infrastructure.Persistence;
 
 namespace Pacc.Infrastructure.Identity;
 
-public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, NpgsqlDataSource origen) : IMembresias
+public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, NpgsqlDataSource origen,
+    IProveedorIdentidad? proveedor = null) : IMembresias
 {
     public async Task<SesionAutorizada?> ConsultarAsync(string emisor, string sujeto, long emitido, CancellationToken ct)
     {
@@ -80,19 +81,33 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
     private Task<SesionAutorizada?> AdministradorAsync(long tenant, string emisor, string sujeto, CancellationToken ct) =>
         db.EjecutarAsync<SesionAutorizada?>(tenant, async (conn, tx, token) =>
         {
-            // Solo llega un JWT de sesión después de completar las acciones requeridas por Keycloak.
-            await using var cmd = new NpgsqlCommand("SELECT pacc.activar_administrador($1,$2,$3)", conn, tx);
+            await using var cmd = new NpgsqlCommand("SELECT pacc.administrador_activo($1,$2,$3)", conn, tx);
             cmd.Parameters.AddWithValue(tenant);
             cmd.Parameters.AddWithValue(emisor);
             cmd.Parameters.AddWithValue(sujeto);
             if (await cmd.ExecuteScalarAsync(token) is not true)
-                return null;
+            {
+                // Solo identidad completa el alta. Un JWT emitido antes del último
+                // restablecimiento no basta si el proveedor aún exige un cambio.
+                if (proveedor is null)
+                    return null;
+                var estado = await proveedor.ComprobarCambioAsync(emisor, sujeto, token);
+                if (!estado.Confirmado)
+                {
+                    if (estado.Codigo == "CAMBIO_REQUERIDO")
+                        return null;
+                    throw new FalloOperacion(503);
+                }
+                cmd.CommandText = "SELECT pacc.activar_administrador($1,$2,$3)";
+                if (await cmd.ExecuteScalarAsync(token) is not true)
+                    return null;
+            }
             return new SesionAutorizada(sujeto, tenant, "", "administrador", null,
                 [
                     "sesion.consultar", "instituciones.consultar", "instituciones.administrar",
                     "roles.administrar", "usuarios.consultar", "usuarios.administrar",
                     "organizacion.administrar", "catalogo.consultar", "catalogo.administrar",
-                    "techos.consultar", "techos.administrar", "auditoria.consultar",
+                    "techos.consultar", "techos.administrar",
                     "periodos.consultar", "periodos.administrar", "planes.consultar",
                     "planes.consolidar", "planes.recuperar", "planes.exportar_dgcp"
                 ]);

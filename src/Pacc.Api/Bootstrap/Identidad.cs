@@ -112,7 +112,8 @@ internal static class Identidad
             builder.Services.AddSingleton<ClavesTemporales>();
             builder.Services.AddScoped<PrimerAdministrador>();
             builder.Services.AddScoped<IAltaAdministrador>(sp => new AltaAdministrador(
-                sp.GetRequiredService<BaseInstitucional>(), sp.GetRequiredService<MembresiasJson>(), issuer ?? ""));
+                sp.GetRequiredService<BaseInstitucional>(), sp.GetRequiredService<MembresiasJson>(), issuer ?? "",
+                sp.GetRequiredService<IProveedorIdentidad>()));
             builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             builder.Services.AddScoped<IProveedorIdentidad>(sp =>

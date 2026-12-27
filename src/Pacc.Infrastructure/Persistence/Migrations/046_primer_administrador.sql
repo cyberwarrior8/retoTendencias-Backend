@@ -80,6 +80,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     SELECT a.tenant_id FROM pacc.administrador_inicial a JOIN pacc.institucion i USING (tenant_id)
     WHERE a.emisor=iss AND a.sujeto=sub AND i.activa
 $$;
+-- Serializa la comprobación en el proveedor con los restablecimientos pendientes.
+CREATE FUNCTION pacc.administrador_activo(id bigint,iss text,sub text) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT activo FROM pacc.administrador_inicial
+    WHERE tenant_id=id AND emisor=iss AND sujeto=sub AND current_setting('pacc.tenant_id',true)=id::text
+    FOR UPDATE
+$$;
 CREATE FUNCTION pacc.activar_administrador(id bigint,iss text,sub text) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE siguiente bigint;
@@ -96,7 +103,9 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION pacc.estado_administradores(),pacc.iniciar_administrador(bigint,bigint,boolean),
     pacc.confirmar_administrador(bigint,bigint,text,text,text,text,text),
-    pacc.institucion_administrador(text,text),pacc.activar_administrador(bigint,text,text) FROM PUBLIC;
+    pacc.institucion_administrador(text,text),pacc.administrador_activo(bigint,text,text),
+    pacc.activar_administrador(bigint,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION pacc.estado_administradores(),pacc.iniciar_administrador(bigint,bigint,boolean),
     pacc.confirmar_administrador(bigint,bigint,text,text,text,text,text),
-    pacc.institucion_administrador(text,text),pacc.activar_administrador(bigint,text,text) TO pacc_app;
+    pacc.institucion_administrador(text,text),pacc.administrador_activo(bigint,text,text),
+    pacc.activar_administrador(bigint,text,text) TO pacc_app;
