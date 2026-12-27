@@ -7659,8 +7659,8 @@
         "tags": [
           "Aprobaciones"
         ],
-        "summary": "Enviar, aprobar en área o presupuesto, observar, corregir o rechazar",
-        "description": "EnviarRevision y Corregir son acciones del planificador. AprobarArea requiere el director asignado. AprobarPresupuesto requiere aprobaciones.aprobar_presupuesto de ámbito institucional y reserva en todos los techos aplicables. Observar y Rechazar exigen motivo y el actor de la etapa. Corregir requiere una explicación si los datos no cambiaron. Utilice la revisión vigente y un UUID por operación.",
+        "summary": "Enviar, aprobar en área o presupuesto, solicitar cambios, corregir o rechazar",
+        "description": "EnviarRevision y Corregir son acciones del planificador. AprobarArea requiere el director asignado. AprobarPresupuesto requiere aprobaciones.aprobar_presupuesto de ámbito institucional y reserva en todos los techos aplicables. Observar y Rechazar exigen motivo y el actor de la etapa. Solo Observar exige ubicacion con seccion cabecera, linea o cantidad. Una cantidad requiere línea y trimestre. Corregir requiere una explicación si los datos no cambiaron. Utilice la revisión vigente y un UUID por operación.",
         "operationId": "DecidirRequerimiento",
         "parameters": [
           {
@@ -14911,6 +14911,16 @@
               "null",
               "string"
             ]
+          },
+          "ubicacion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UbicacionCambio"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -20066,7 +20076,8 @@
           "motivo",
           "estadoAnterior",
           "estado",
-          "instante"
+          "instante",
+          "ubicacion"
         ],
         "type": "object",
         "properties": {
@@ -20102,6 +20113,12 @@
           "instante": {
             "type": "string",
             "format": "date-time"
+          },
+          "ubicacion": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -20922,6 +20939,36 @@
             "$ref": "#/components/schemas/Indicadores"
           }
         }
+      },
+      "UbicacionCambio": {
+        "required": [
+          "seccion"
+        ],
+        "type": "object",
+        "properties": {
+          "seccion": {
+            "type": "string"
+          },
+          "linea": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "trimestre": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "Usuario": {
         "required": [

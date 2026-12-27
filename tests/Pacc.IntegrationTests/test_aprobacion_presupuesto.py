@@ -17,6 +17,8 @@ LINE = PAPER | {"precioUnitario": "30.00"}  # T1 15.00, T2 45.00
 
 
 def decision(revision=4, **patch):
+    if patch.get("accion") == "Observar":
+        patch.setdefault("ubicacion", {"seccion": "cabecera"})
     return operation({"accion": "AprobarPresupuesto", "revisionEsperada": revision}, **patch)
 
 

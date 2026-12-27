@@ -41,8 +41,17 @@ public sealed class DecidirRequerimiento(ITransiciones repo)
             throw new FalloOperacion(422, "MOTIVO_REQUERIDO", "motivo", "Indique el motivo de la decisión.");
         if (motivo?.EnumerateRunes().Count() > 1000 || motivo?.Contains('\0') == true)
             throw new FalloOperacion(422, campo: "motivo", detalle: "Use como máximo 1 000 caracteres válidos.");
+        if (datos.Accion == "Observar" ? !UbicacionValida(datos.Ubicacion) : datos.Ubicacion is not null)
+            throw new FalloOperacion(422, "UBICACION_INVALIDA", "ubicacion",
+                datos.Accion == "Observar" ? "Seleccione la cabecera, una línea o una cantidad trimestral."
+                    : "Solo las solicitudes de cambios incluyen ubicación.");
         return repo.EjecutarAsync(actor, id, datos with { Motivo = motivo }, ct);
     }
+
+    private static bool UbicacionValida(UbicacionCambio? lugar) => lugar is
+    { Seccion: "cabecera", Linea: null, Trimestre: null } or
+    { Seccion: "linea", Linea: >= 1 and <= 5000, Trimestre: null } or
+    { Seccion: "cantidad", Linea: >= 1 and <= 5000, Trimestre: >= 1 and <= 4 };
 
     public Task<Transicion> ConfirmacionAsync(SesionAutorizada actor, string id, Guid referencia, CancellationToken ct)
     {
