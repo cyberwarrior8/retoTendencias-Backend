@@ -86,7 +86,8 @@
     submit.disabled = !canSubmit();
   }
   function feedback(state, text) {
-    byId("institution-status").textContent = text;
+    field.setAttribute("aria-description", text);
+    byId("institution-status").setAttribute("aria-label", text);
     byId("verified").toggleAttribute("hidden", state !== "found");
     byId("invalid").toggleAttribute("hidden", state !== "missing");
     byId("pending").toggleAttribute("hidden", state !== "pending");

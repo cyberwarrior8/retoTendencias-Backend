@@ -9,7 +9,7 @@
   <script defer src="${url.resourcesPath}/access.js"></script>
 </head>
 <body>
-  <main class="access" data-api="${properties.paccApi!''}" data-portal="<#if realm.name == 'pacc'>pacc</#if>">
+  <main class="access" data-api="${properties.paccApi!''}" data-portal="<#if realm.name == properties.paccRealm>pacc</#if>">
     <div class="access-scene">
       <strong class="brand">
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
@@ -32,7 +32,7 @@
             <label for="institution">Institución</label>
             <div class="entry-field">
               <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 9l10-6 10 6H2zm3 3v6m4.7-6v6m4.6-6v6m4.7-6v6M2 21h20"/></svg>
-              <input id="institution" autocomplete="organization" maxlength="200" placeholder="Sigla o nombre" aria-describedby="institution-status">
+              <input id="institution" autocomplete="organization" maxlength="200" placeholder="Sigla o nombre">
               <svg id="verified" class="icon verified" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7.5 12l3 3 6-6"/></svg>
               <svg id="invalid" class="icon error" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9l6 6m0-6-6 6"/></svg>
               <svg id="pending" class="icon" aria-hidden="true" viewBox="0 0 24 24" hidden><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
