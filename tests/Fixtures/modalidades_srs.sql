@@ -13,7 +13,7 @@ FROM pacc.institucion i CROSS JOIN (VALUES
 WHERE i.tenant_id IN (101,202) ON CONFLICT DO NOTHING;
 
 -- Mantener las claves de expedientes históricos. No alterar nombres personalizados.
-UPDATE pacc.modalidad_compra SET hasta=CURRENT_DATE-1
+UPDATE pacc.modalidad_compra SET hasta=(statement_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date - 1
 WHERE tenant_id IN (101,202) AND codigo IN ('DEMO-A','DEMO-B')
   AND nombre='Modalidad de ensayo '||right(codigo,1)
   AND desde=DATE '2000-01-01' AND hasta IS NULL;
