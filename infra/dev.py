@@ -152,7 +152,7 @@ def main():
                        env=os.environ | values, check=True)
     check_database()
     from migrate import prepare_db
-    prepare_db(COMPOSE + ["exec", "-T", "postgres"])
+    prepare_db(COMPOSE + ["exec", "-T", "postgres"], srs=True)
     from services import cluster
     config = service_config(values)
     try:

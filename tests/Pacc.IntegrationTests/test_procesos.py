@@ -5,7 +5,7 @@ import unittest
 from escenario_aprobacion import A, ADMIN, B, DIRECTOR, OTRO, PRESUPUESTO
 from escenario_compras import COMPRAS, SEGUNDO, LINEAS, MODALIDADES, EscenarioCompras, compra
 from test_auditoria import AUDIT
-from test_cabeceras import operation
+from test_cabeceras import ROOT, operation
 from test_envio import CONTEXT, balances
 from test_lineas import PAPER
 
@@ -80,6 +80,29 @@ class Procesos(EscenarioCompras):
         self.assertEqual(balances(db), before)
         self.entre_versiones(db, first, published, data, result, original)
         self.auditoria(db)
+        self.modalidades_srs(db, data, result)
+
+    def modalidades_srs(self, db, data, result):
+        sql = (ROOT / "tests/Fixtures/modalidades_srs.sql").read_text(encoding="utf-8")
+        db.sql(sql)
+        db.sql(sql)
+        self.assertEqual([(m["codigo"], m["nombre"]) for m in self.request(COMPRAS, 200, MODALIDADES)], [
+            ("CD", "Contratación Directa"),
+            ("CM", "Compra Menor"),
+            ("CP", "Comparación de Precios"),
+            ("EX", "Procesos por Excepción"),
+            ("LPI", "Licitación Pública Internacional"),
+            ("LPN", "Licitación Pública Nacional"),
+            ("SO", "Sorteo de Obras"),
+        ])
+        self.assertEqual(self.recibo(data), result)
+        self.assertEqual(self.proceso(result), result)
+        free = next(row for row in self.lineas() if row["elegible"])
+        for code in ("DEMO-A", "SOLO-B"):
+            self.assertEqual(self.iniciar(compra(free, code), 422)["code"], "MODALIDAD_NO_VIGENTE")
+        created = self.iniciar(compra(free, "CM"))
+        self.assertEqual(self.proceso(created)["modalidad"], "CM")
+        self.assertEqual(self.iniciar(compra(free, "CP"), 409)["code"], "PROCESO_ACTIVO")
 
     def validar_acceso(self, db, line):
         data = compra(line)
