@@ -29,8 +29,11 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
                 SELECT (SELECT jsonb_agg(p ORDER BY desde,periodo_id) FROM abiertos p),
                        (SELECT jsonb_agg(d) FROM departamento d),
                        (SELECT jsonb_agg(x ORDER BY codigo) FROM (
-                           SELECT proyecto_id,ejercicio_id,codigo,nombre FROM pacc.proyecto
+                           SELECT proyecto_id,ejercicio_id,codigo,nombre FROM pacc.proyecto p
                            WHERE tenant_id=$1 AND activo AND ejercicio_id IN (SELECT ejercicio_id FROM abiertos)
+                             AND EXISTS (SELECT FROM pacc.techo t WHERE t.tenant_id=p.tenant_id
+                                 AND t.ejercicio_id=p.ejercicio_id AND t.proyecto_id=p.proyecto_id
+                                 AND t.departamento_id=$2 AND t.nivel='PARTICIPACION' AND t.monto>0)
                        ) x),
                        (SELECT jsonb_agg(x ORDER BY codigo) FROM (
                            SELECT fuente_id,ejercicio_id,codigo,nombre FROM pacc.fuente

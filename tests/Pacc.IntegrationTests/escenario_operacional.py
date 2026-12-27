@@ -26,7 +26,9 @@ class EscenarioOperacional(EscenarioReportes):
         db.sql(CONTEXT + f"""
             INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,proyecto_id,fuente_id,monto,sujeto)
             VALUES (101,{fiscal},'DOP','PROYECTO',{self.proyecto_12},NULL,100,'presupuesto'),
-                   (101,{fiscal},'DOP','PROYECTO',{self.proyecto_12},{self.draft12["fuenteId"]},100,'presupuesto')""")
+                   (101,{fiscal},'DOP','PROYECTO',{self.proyecto_12},{self.draft12["fuenteId"]},100,'presupuesto');
+            INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,monto,sujeto)
+            VALUES (101,{fiscal},'DOP','PARTICIPACION',12,{self.proyecto_12},100,'presupuesto')""")
         self.proyecto_b = int(db.sql(f"""
             SELECT proyecto_id FROM pacc.proyecto JOIN pacc.ejercicio USING(tenant_id,ejercicio_id)
             WHERE tenant_id=202 AND anio={year} AND codigo='DEMO-P'"""))

@@ -10341,6 +10341,7 @@
         "tags": [
           "Presupuesto"
         ],
+        "description": "INSTITUCIONAL, DEPARTAMENTAL, PROYECTO general o por fuente, o PARTICIPACION con departamento y proyecto. El importe debe respetar la distribución anual.",
         "operationId": "CrearTecho",
         "parameters": [
           {
@@ -10605,6 +10606,7 @@
         "tags": [
           "Presupuesto"
         ],
+        "description": "Devuelve institución y departamento. Si hay proyecto incluye su techo general, la participación del departamento y, si se indica, el techo por fuente.",
         "operationId": "ConsultarDisponibilidad",
         "parameters": [
           {

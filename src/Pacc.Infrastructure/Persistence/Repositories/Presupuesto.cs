@@ -134,8 +134,11 @@ public sealed class Presupuesto(BaseInstitucional db) : IPresupuesto
         {
             await Moneda(conn, tx, ejercicio, token);
             await using var cmd = new NpgsqlCommand($"""
-                SELECT {Columnas} FROM pacc.techo
+                SELECT {Columnas} FROM pacc.techo t
                 WHERE ejercicio_id=$1 AND ($2 IS NULL OR departamento_id IS NULL OR departamento_id=$2)
+                    AND ($2 IS NULL OR t.proyecto_id IS NULL OR EXISTS (
+                        SELECT FROM pacc.techo p WHERE p.tenant_id=t.tenant_id AND p.ejercicio_id=t.ejercicio_id
+                        AND p.nivel='PARTICIPACION' AND p.proyecto_id=t.proyecto_id AND p.departamento_id=$2 AND p.monto>0))
                 ORDER BY techo_id
                 """, conn, tx);
             cmd.Parameters.AddWithValue(ejercicio);
@@ -188,9 +191,9 @@ public sealed class Presupuesto(BaseInstitucional db) : IPresupuesto
     {
         var moneda = await Moneda(conn, tx, ejercicio, token);
         await using var cmd = new NpgsqlCommand("""
-            SELECT $2,$3,a.nivel,CASE WHEN a.nivel='DEPARTAMENTAL' THEN $4 END,
-                CASE WHEN a.nivel='PROYECTO' THEN $5 END,
-                CASE WHEN a.nivel='PROYECTO' AND a.techo_id IS NULL THEN $6 ELSE t.fuente_id END,
+            SELECT $2,$3,a.nivel,CASE WHEN a.nivel IN ('DEPARTAMENTAL','PARTICIPACION') THEN $4 END,
+                CASE WHEN a.nivel IN ('PROYECTO','PARTICIPACION') THEN $5 END,
+                CASE WHEN a.ordinality=5 THEN $6 ELSE t.fuente_id END,
                 a.techo_id,a.revision,a.monto,a.disponible,a.condicion
             FROM pacc.techos_aplicables($1,$2,$3,$4,$5,$6) WITH ORDINALITY a
             LEFT JOIN pacc.techo t ON t.tenant_id=$1 AND t.ejercicio_id=$2 AND t.techo_id=a.techo_id
@@ -203,6 +206,9 @@ public sealed class Presupuesto(BaseInstitucional db) : IPresupuesto
         AgregarId(cmd, proyecto);
         AgregarId(cmd, fuente);
         var niveles = await LeerTechos(cmd, token);
+        if (actor.DepartamentoId is not null && proyecto is not null &&
+            !niveles.Any(t => t.Nivel == "PARTICIPACION" && t.Monto is not (null or "0.00")))
+            throw Referencia();
         return niveles.Length == 0 ? throw Referencia() : niveles;
     }, ct);
 
@@ -252,6 +258,7 @@ public sealed class Presupuesto(BaseInstitucional db) : IPresupuesto
                 {
                     "P0002" => new FalloOperacion(404),
                     "PB001" => new FalloOperacion(409),
+                    "PB003" => new FalloOperacion(409, "REPARTO_EXCEDIDO", "monto", error.MessageText),
                     "PB002" => new FalloOperacion(409, "CLASIFICADOR_EN_USO",
                         detalle: "El clasificador mantiene vínculos con niveles inferiores, combinaciones o techos."),
                     "23503" => Referencia(),

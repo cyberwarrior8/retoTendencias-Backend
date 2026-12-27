@@ -61,6 +61,8 @@ class EscenarioBorrador(unittest.TestCase):
             if "031_procesos" in series:
                 db.sql((ROOT / "tests/Fixtures/modalidades.sql").read_text(encoding="utf8"))
             db.sql((ROOT / "tests/Fixtures/cabeceras.sql").read_text(encoding="utf8"))
+            if getattr(self, "distribuir", False):
+                db.sql((ROOT / "tests/Fixtures/reparto.sql").read_text(encoding="utf8"))
             with keycloak(folder, passwords, lambda realm: self.configure(realm, passwords)) as issuer, \
                     sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
@@ -81,6 +83,8 @@ class EscenarioBorrador(unittest.TestCase):
 
 
 class Cabeceras(EscenarioBorrador):
+    distribuir = True
+
     def test_cabeceras(self):
         self.ejecutar("019_cabeceras", self.check_flow, ("024_resoluciones",))
 

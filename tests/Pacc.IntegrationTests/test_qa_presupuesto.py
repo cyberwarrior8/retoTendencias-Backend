@@ -1,4 +1,4 @@
-"""QA-04-01. Reconciliación de las aprobaciones y los cuatro techos efectivos en DOP."""
+"""QA-04-01. Reconciliación de las aprobaciones y los cinco techos efectivos en DOP."""
 from decimal import Decimal
 import unittest
 
@@ -9,8 +9,8 @@ from test_cabeceras import ROUTE, operation
 from test_envio import balances, send
 from test_lineas import EXTRA, PAPER, save
 
-LEVELS = ("INSTITUCIONAL", "DEPARTAMENTAL", "PROYECTO", "PROYECTO")
-BASE = (500, 200, 100, 100)
+LEVELS = ("INSTITUCIONAL", "DEPARTAMENTAL", "PROYECTO", "PARTICIPACION", "PROYECTO")
+BASE = (500, 200, 100, 100, 100)
 
 
 class PresupuestoQA(EscenarioPresupuesto):
@@ -20,12 +20,12 @@ class PresupuestoQA(EscenarioPresupuesto):
     def run_cases(self, db):
         self.budget = f"/api/v1/presupuesto/{self.draft['ejercicioId']}"
         self.decimal_limits(db)
-        self.missing_or_zero(db)
         self.limits(db)
-        for index in range(4):
-            with self.subTest(nivel=LEVELS[index], fuente=index == 3):
+        for index in range(len(LEVELS)):
+            with self.subTest(nivel=LEVELS[index], fuente=index == 4):
                 self.contest(db, index)
-        self.assertEqual(self.counts(db), (6, 24, 6, 6))
+        self.assertEqual(self.counts(db), (7, 35, 7, 7))
+        self.missing_or_zero(db)
 
     def draft_route(self, **patch):
         draft = self.request(A, 201, ROUTE, "POST", operation(self.draft, **patch))
@@ -60,6 +60,11 @@ class PresupuestoQA(EscenarioPresupuesto):
     def missing_or_zero(self, db):
         project = self.request(PRESUPUESTO, 201, self.budget + "/clasificadores/proyecto", "POST",
                                {"codigo": "QA", "nombre": "Proyecto de ensayo"})["id"]
+        self.configure_balances(BASE)
+        general = {"nivel": "PROYECTO", "moneda": "DOP", "proyectoId": project, "monto": "10.00"}
+        self.request(PRESUPUESTO, 201, self.budget + "/techos", "POST", general)
+        self.request(PRESUPUESTO, 201, self.budget + "/techos", "POST",
+                     general | {"nivel": "PARTICIPACION", "departamentoId": 11})
         route = self.draft_route(proyectoId=project)
         ten = save(1, PAPER | {"precioUnitario": "5.00"})
         self.assertEqual(self.request(A, 200, route + "/lineas", "PUT", ten)["montoAnual"], "10.00")
@@ -84,13 +89,17 @@ class PresupuestoQA(EscenarioPresupuesto):
     def check_available(self, amounts):
         rows = self.availability()
         self.assertEqual(tuple(r["nivel"] for r in rows), LEVELS)
-        self.assertEqual([r["fuenteId"] for r in rows], [None, None, None, self.draft["fuenteId"]])
+        self.assertEqual([r["fuenteId"] for r in rows], [None, None, None, None, self.draft["fuenteId"]])
         self.assertEqual([(r["moneda"], r["disponible"], r["condicion"]) for r in rows],
                          [("DOP", f"{n:.2f}", "DISPONIBLE" if n else "AGOTADO") for n in amounts])
 
     def configure_balances(self, amounts):
         # Cada caso fija la disponibilidad de partida, conservando todas las reservas anteriores.
-        for row, target in zip(self.availability(), amounts, strict=True):
+        rows = list(zip(self.availability(), amounts, strict=True))
+        # Aumentar primero los padres y reducir primero los hijos.
+        changes = [(row, target) for row, target in rows if target > Decimal(row["disponible"])]
+        changes += [(row, target) for row, target in reversed(rows) if target < Decimal(row["disponible"])]
+        for row, target in changes:
             delta = Decimal(target) - Decimal(row["disponible"])
             if delta:
                 self.request(PRESUPUESTO, 200, self.budget + "/techos/" + str(row["techoId"]), "PUT",
@@ -114,13 +123,21 @@ class PresupuestoQA(EscenarioPresupuesto):
             (SELECT count(*) FROM pacc.evento_auditoria WHERE accion='AprobarPresupuesto')""")
         return tuple(map(int, values.split("|")))
 
+    @staticmethod
+    def reduce_level(amounts, index, value):
+        amounts[index] = value
+        amounts[1] = min(amounts[0], amounts[1])
+        amounts[2] = min(amounts[0], amounts[2])
+        amounts[3] = min(amounts[1], amounts[2], amounts[3])
+        amounts[4] = min(amounts[2], amounts[4])
+
     def limits(self, db):
         self.configure_balances(BASE)
         path = self.area(EXTRA)
         history = self.history(path)
         for index, level in enumerate(LEVELS):
             effective = list(BASE)
-            effective[index] = 60
+            self.reduce_level(effective, index, 60)
             self.configure_balances(effective)
             before = balances(db)
             error = self.request(PRESUPUESTO, 409, path, "POST", decision())
@@ -136,11 +153,11 @@ class PresupuestoQA(EscenarioPresupuesto):
             data = decision()
             receipt = self.request(PRESUPUESTO, 200, path, "POST", data)
             self.reconcile(db, path, data, receipt, amount, BASE)
-        self.assertEqual(self.counts(db), (2, 8, 2, 2))
+        self.assertEqual(self.counts(db), (2, 10, 2, 2))
 
     def contest(self, db, index):
-        initial = [500, 200, 150, 140]
-        initial[index] = 100
+        initial = [500, 200, 150, 140, 140]
+        self.reduce_level(initial, index, 100)
         self.configure_balances(initial)
         actions = [(self.area(LINE), decision()), (self.area(LINE), decision())]
         previous = {path: self.history(path) for path, _ in actions}
@@ -155,9 +172,9 @@ class PresupuestoQA(EscenarioPresupuesto):
         self.request(PRESUPUESTO, 404, path + "/" + data["referenciaOperacion"])
         _, receipt, path, data = winner
         self.reconcile(db, path, data, receipt, 60, initial)
-        self.assertEqual(self.counts(db), tuple(n + diff for n, diff in zip(counts, (1, 4, 1, 1))))
+        self.assertEqual(self.counts(db), tuple(n + diff for n, diff in zip(counts, (1, 5, 1, 1))))
         amounts = [f"{n - 60:.2f}" for n in initial]
-        print(f"{LEVELS[index]} fuente={index == 3} 200/409 DOP {amounts}")
+        print(f"{LEVELS[index]} fuente={index == 4} 200/409 DOP {amounts}")
 
     def reconcile(self, db, path, data, receipt, amount, initial):
         reference = data["referenciaOperacion"]
@@ -181,7 +198,7 @@ class PresupuestoQA(EscenarioPresupuesto):
                 AND m.tipo='RESERVA' AND m.importe=-o.monto AND m.saldo_resultante=c.disponible
                 AND m.revision_techo=c.revision AND c.reservado+c.disponible=c.monto
                 AND e.entidad='requerimiento' AND e.anterior->>'estado'='aprobado_area'
-                AND e.posterior->>'estado'='aprobado_presupuesto'"""), "4|4")
+                AND e.posterior->>'estado'='aprobado_presupuesto'"""), "5|5")
         after = balances(db)
         history = self.history(path)
         self.assertEqual([entry["estado"] for entry in history[-2:]], ["aprobado_area", "aprobado_presupuesto"])

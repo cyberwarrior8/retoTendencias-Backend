@@ -7,6 +7,8 @@ from test_lineas import EXTRA, ITEM, ITEMS, PAPER, save
 
 
 class TechosEnvio(EscenarioBorrador):
+    distribuir = True
+
     def test_techos_simultaneos(self):
         self.ejecutar("022_envio", self.comprobar, ("026_avisos",))
 
@@ -34,11 +36,6 @@ class TechosEnvio(EscenarioBorrador):
             self.assertEqual(balances(db), antes)
             self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='EnviarRevision'"), "0")
 
-        db.sql(CONTEXT + f"""
-            INSERT INTO pacc.techo(tenant_id,ejercicio_id,moneda,nivel,departamento_id,proyecto_id,monto,sujeto)
-            VALUES (101,{ejercicio},'DOP','INSTITUCIONAL',NULL,NULL,500,'ensayo'),
-                   (101,{ejercicio},'DOP','DEPARTAMENTAL',11,NULL,200,'ensayo'),
-                   (101,{ejercicio},'DOP','PROYECTO',NULL,{proyecto},100,'ensayo');""")
         # El techo general no reemplaza al específico. Cero y ausencia son resultados distintos.
         rechazar("PROYECTO", "TECHO_NO_CONFIGURADO")
         db.sql(CONTEXT + f"""
@@ -46,10 +43,10 @@ class TechosEnvio(EscenarioBorrador):
             VALUES (101,{ejercicio},'DOP','PROYECTO',{proyecto},{fuente},0,'ensayo');""")
         rechazar("PROYECTO")
 
-        # Cada techo, por separado, impide el envío por un centavo. El resto alcanza.
+        # Cada límite terminal impide el envío por un centavo. Los superiores protegen las asignaciones.
         db.sql(CONTEXT + "UPDATE pacc.techo SET monto=95.03,revision=revision+1 WHERE tenant_id=101")
-        limites = db.sql("SELECT techo_id,nivel FROM pacc.techo WHERE tenant_id=101 ORDER BY techo_id").splitlines()
-        self.assertEqual(len(limites), 4)
+        limites = db.sql("SELECT techo_id,nivel FROM pacc.techo WHERE tenant_id=101 AND (nivel='PARTICIPACION' OR fuente_id IS NOT NULL) ORDER BY techo_id").splitlines()
+        self.assertEqual(len(limites), 2)
         for fila in limites:
             clave, nivel = fila.split("|")
             with self.subTest(techo=clave, nivel=nivel):
