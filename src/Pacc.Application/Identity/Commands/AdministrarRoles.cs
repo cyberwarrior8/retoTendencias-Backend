@@ -16,10 +16,23 @@ public sealed class AdministrarRoles(IRoles roles)
     public Task<Usuario> AsignarAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct)
     {
         ExigirDelegacion(actor);
+        ValidarAsignacion(asignacion);
+        return roles.AsignarAsync(actor, id, asignacion, ct);
+    }
+
+    public Task<Usuario> EditarAccesoInicialAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct)
+    {
+        ExigirDelegacion(actor);
+        actor.Exigir("usuarios.administrar", actor.TenantId, null);
+        ValidarAsignacion(asignacion);
+        return roles.EditarAccesoInicialAsync(actor, id, asignacion, ct);
+    }
+
+    private static void ValidarAsignacion(AsignacionRol asignacion)
+    {
         if (asignacion.RevisionEsperada <= 0)
             throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Indique la revisión vigente.");
         Validar(asignacion.Rol, asignacion.Permisos);
-        return roles.AsignarAsync(actor, id, asignacion, ct);
     }
 
     internal static void ExigirDelegacion(SesionAutorizada actor)
