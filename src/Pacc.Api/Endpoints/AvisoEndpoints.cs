@@ -8,6 +8,10 @@ internal static class AvisoEndpoints
     internal static void MapAvisos(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/avisos").RequireAuthorization().WithTags("Avisos");
+        group.MapGet("/gestion", (ConsultarAvisos servicio, HttpContext http, CancellationToken ct) =>
+            servicio.GestionAsync(http.Sesion(), ct))
+            .WithName("GestionAvisos").WithSummary("Consultar solicitudes sin asignación y entregas de la institución")
+            .Respuestas();
         group.MapGet("", (long? antesDe, int? limite, ConsultarAvisos servicio, HttpContext http, CancellationToken ct) =>
             servicio.ListarAsync(http.Sesion(), antesDe, limite, ct))
             .WithName("ListarAvisos").WithSummary("Consultar avisos propios, del más reciente al más antiguo")

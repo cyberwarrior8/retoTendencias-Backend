@@ -36,6 +36,8 @@ class TestDatabase:
         schemas = "040_esquemas"
         if schemas not in series:
             series = (*series, schemas)
+        if "026_avisos" in series and "044_avisos_pendientes" not in series:
+            series = (*series, "044_avisos_pendientes")
         for name in reversed(series):
             apply(name + ".down")
         for name in series:
