@@ -52,6 +52,7 @@ def build_realm(values):
         accounts.append(("401", "plataforma", "Plataforma", "plataforma", "PLATFORM"))
     realm = {
         "realm": "pacc", "loginTheme": "pacc", "enabled": True, "sslRequired": "external",
+        "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False, "passwordPolicy": "passwordHistory(1)",
         "clients": [{"clientId": "pacc-spa", "publicClient": True,
                      "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                      "redirectUris": ["http://localhost:5173/*"],

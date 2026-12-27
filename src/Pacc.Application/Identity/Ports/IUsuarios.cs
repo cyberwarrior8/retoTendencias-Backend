@@ -12,5 +12,6 @@ public interface IUsuarios
 
 public interface IProveedorIdentidad
 {
+    Task<ResultadoProveedor> TemporalAsync(CuentaTemporal cuenta, string clave, CancellationToken ct);
     Task<ResultadoProveedor> EjecutarAsync(Usuario usuario, CancellationToken ct);
 }
