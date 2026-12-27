@@ -23,6 +23,9 @@ class ExcelAcademico(EscenarioBorrador):
     def flow(self, db):
         [period] = self.request(A, 200, OPTIONS)["periodos"]
         year = period["anio"]
+        limit = self.request(ADMIN, 201, f"/api/v1/presupuesto/{period['ejercicioId']}/techos", "POST",
+                             {"nivel": "INSTITUCIONAL", "moneda": "DOP", "monto": "100.00"})
+        self.assertEqual(limit["disponible"], "100.00")
         before = balances(db)
         for kind, code, label in (("unspsc", "43211711", "Escáner"), ("unidades", "UND", "Unidad"),
                                   ("auxiliares", "2.6.1.3.01", "Equipo Computacional")):
