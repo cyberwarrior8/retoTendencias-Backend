@@ -52,7 +52,7 @@ public sealed class Seguimiento(BaseInstitucional db) : ISeguimiento
                 )
                 SELECT h.revision,coalesce(t.accion,CASE WHEN h.revision=1 THEN 'Crear'
                     WHEN l.revision IS NOT NULL THEN 'GuardarLineas' ELSE 'EditarCabecera' END),
-                    h.sujeto,t.motivo,lag(h.estado) OVER (ORDER BY h.revision),h.estado,h.instante
+                    h.sujeto,t.motivo,lag(h.estado) OVER (ORDER BY h.revision),h.estado,h.instante,t.ubicacion
                 FROM autorizada r JOIN pacc.revision_requerimiento h USING (tenant_id,ejercicio_id,requerimiento_id)
                 LEFT JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
                 LEFT JOIN pacc.operacion_lineas l USING (tenant_id,ejercicio_id,requerimiento_id,revision)
@@ -68,7 +68,7 @@ public sealed class Seguimiento(BaseInstitucional db) : ISeguimiento
             while (await row.ReadAsync(token))
                 events.Add(new(row.GetInt64(0), row.GetString(1), row.GetString(2),
                     row.IsDBNull(3) ? null : row.GetString(3), row.IsDBNull(4) ? null : row.GetString(4),
-                    row.GetString(5), row.GetFieldValue<DateTimeOffset>(6)));
+                    row.GetString(5), row.GetFieldValue<DateTimeOffset>(6), row.IsDBNull(7) ? null : row.GetString(7)));
             return events.Count == 0 ? throw new FalloOperacion(404) : events.ToArray();
         }, ct);
 

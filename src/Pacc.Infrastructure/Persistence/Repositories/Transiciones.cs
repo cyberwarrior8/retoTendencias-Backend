@@ -18,7 +18,7 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                 "EnviarRevision" => "SELECT pacc.enviar_revision($1,$2,$3,$4,$5,$6,$7)",
                 "AprobarArea" => "SELECT pacc.aprobar_area($1,$2,$3,$4,$5,$6,$7)",
                 "AprobarPresupuesto" => "SELECT pacc.aprobar_presupuesto($1,$2,$3,$4,$5,$6,$7)",
-                "Observar" or "Corregir" or "Rechazar" => "SELECT pacc.resolver_revision($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+                "Observar" or "Corregir" or "Rechazar" => "SELECT pacc.resolver_revision($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
                 _ => throw new FalloOperacion(422, "ACCION_INVALIDA")
             };
             await using var cmd = new NpgsqlCommand(sql, cn, tx);
@@ -33,6 +33,9 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
             {
                 cmd.Parameters.AddWithValue(accion.Accion);
                 cmd.Parameters.AddWithValue(actor.Rol);
+                cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)accion.Ubicacion?.Seccion ?? DBNull.Value);
+                cmd.Parameters.AddWithValue(NpgsqlDbType.Integer, (object?)accion.Ubicacion?.Linea ?? DBNull.Value);
+                cmd.Parameters.AddWithValue(NpgsqlDbType.Integer, (object?)accion.Ubicacion?.Trimestre ?? DBNull.Value);
             }
             try
             {
@@ -44,6 +47,8 @@ public sealed class Transiciones(BaseInstitucional db) : ITransiciones
                 {
                     "PP003" => new FalloOperacion(409, "PERIODO_NO_DISPONIBLE", "periodoId",
                         "La acción requiere un periodo abierto y dentro de sus fechas."),
+                    "PT007" => new FalloOperacion(422, "UBICACION_INVALIDA", "ubicacion",
+                        "Seleccione una ubicación de la revisión consultada."),
                     "PT006" or "P9004" => new FalloOperacion(409, "RESERVA_EXISTENTE", "accion",
                         "Presupuesto debe conciliar la reserva antes de continuar."),
                     "PT005" => new FalloOperacion(422, "MOTIVO_REQUERIDO", "motivo",

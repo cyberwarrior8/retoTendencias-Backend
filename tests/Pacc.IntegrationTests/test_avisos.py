@@ -196,10 +196,14 @@ class Avisos(EscenarioAprobacion):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "4")
         self.assertEqual(self.request(ADMIN, 200, gestion)["fallidos"], 1)
         self.start_mail()
-        observe = operation({"accion": "Observar", "revisionEsperada": 4, "motivo": "Explicar precio de referencia"})
+        observe = operation({"accion": "Observar", "revisionEsperada": 4, "motivo": "Explicar precio de referencia",
+                             "ubicacion": {"seccion": "linea", "linea": 1}})
         self.request(PRESUPUESTO, 200, route + "/acciones", "POST", observe)
         [back] = self.request(A, 200, NOTICES)["avisos"]
         self.assertEqual(back["accion"], "Observar")
+        event = self.request(A, 200, route + "/cronologia")[-1]
+        self.assertEqual((event["revision"], event["motivo"], event["ubicacion"]),
+                         (back["revision"], observe["motivo"], "Línea 1"))
         self.status(A, NOTICES + "/" + str(back["id"]), "enviado")
         inbox = self.messages()
         self.assertEqual(inbox["total"], 1)

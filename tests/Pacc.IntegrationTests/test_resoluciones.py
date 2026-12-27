@@ -14,7 +14,10 @@ QUEUE = ROUTE + "/correcciones"
 
 
 def decide(action, version, reason=None):
-    return operation({"accion": action, "revisionEsperada": version, "motivo": reason})
+    data = operation({"accion": action, "revisionEsperada": version, "motivo": reason})
+    if action == "Observar":
+        data["ubicacion"] = {"seccion": "cabecera"}
+    return data
 
 
 class Resoluciones(EscenarioAprobacion):
@@ -34,6 +37,16 @@ class Resoluciones(EscenarioAprobacion):
             self.request(actor, 404, detail)
         self.assertEqual(self.request(DIRECTOR, 200, detail)["montoAnual"], "20.03")
         data = decide("Observar", 3, "  Aclarar cantidad  ")
+        data["ubicacion"] = {"seccion": "cantidad", "linea": 1, "trimestre": 3}
+        for invalid in (None, {}, {"seccion": "otro"}, {"seccion": "linea"}, {"seccion": "linea", "linea": 0},
+                        {"seccion": "linea", "linea": 2}, {"seccion": "cantidad", "linea": 1, "trimestre": 5},
+                        {"seccion": "cantidad", "linea": 1}, {"seccion": "cabecera", "linea": 1}):
+            result = self.request(DIRECTOR, 422, path, "POST", data | {"ubicacion": invalid})
+            self.assertEqual(result["code"], "UBICACION_INVALIDA")
+        self.request(DIRECTOR, 422, path, "POST", {k: v for k, v in data.items() if k != "ubicacion"})
+        self.request(DIRECTOR, 422, path, "POST", data | {"motivo": "📦" * 1001})
+        self.request(DIRECTOR, 422, path, "POST", data | {"accion": "Rechazar"})
+        self.request(DIRECTOR, 422, path, "POST", data | {"accion": "AprobarArea"})
         self.request(A, 403, path, "POST", data)
         self.request(OTRO, 403, path, "POST", data)
         self.request(PRESUPUESTO, 409, path, "POST", data)
@@ -48,6 +61,8 @@ class Resoluciones(EscenarioAprobacion):
         observed = self.request(DIRECTOR, 200, path, "POST", data)
         self.assertEqual(observed["estado"], "observado")
         self.assertEqual(self.request(DIRECTOR, 200, path, "POST", data), observed)
+        other = data | {"ubicacion": {"seccion": "linea", "linea": 1}}
+        self.assertEqual(self.request(DIRECTOR, 409, path, "POST", other)["code"], "CONFLICTO_IDEMPOTENCIA")
         self.assertEqual(self.request(DIRECTOR, 409, path, "POST", data | {"motivo": "Otro"})["code"],
                          "CONFLICTO_IDEMPOTENCIA")
         self.assertEqual(self.request(DIRECTOR, 409, path, "POST", decide("Rechazar", 3, "No"))["code"],
@@ -75,7 +90,11 @@ class Resoluciones(EscenarioAprobacion):
         self.request(DIRECTOR, 200, path, "POST", decide("AprobarArea", 9, "Conforme"))
         self.assertEqual(self.request(PRESUPUESTO, 200, detail)["revision"], 10)
         self.request(DIRECTOR, 409, path, "POST", decide("Rechazar", 10, "Fuera de etapa"))
-        self.request(PRESUPUESTO, 200, path, "POST", decide("Observar", 10, "Justificar precio"))
+        budget = decide("Observar", 10, "Justificar precio")
+        self.request(PRESUPUESTO, 422, path, "POST", budget | {"ubicacion": None})
+        self.request(PRESUPUESTO, 422, path, "POST", budget | {"motivo": "  "})
+        self.request(PRESUPUESTO, 422, path, "POST", budget | {"motivo": "x" * 1001})
+        self.request(PRESUPUESTO, 200, path, "POST", budget | {"ubicacion": {"seccion": "linea", "linea": 1}})
         self.request(A, 200, path, "POST", decide("Corregir", 11, "Cotización vigente"))
         self.assertEqual(self.request(A, 200, path, "POST", send(12))["estado"], "en_revision")
         self.request(PRESUPUESTO, 409, path, "POST", decide("Rechazar", 13, "Sin área"))
@@ -88,6 +107,8 @@ class Resoluciones(EscenarioAprobacion):
         self.assertEqual(self.request(A, 200, QUEUE)[0]["estado"], "rechazado")
         history = self.request(A, 200, log)
         self.assertEqual([e["revision"] for e in history], list(range(1, 16)))
+        self.assertEqual([(e["revision"], e["ubicacion"]) for e in history if e["ubicacion"]],
+                         [(4, "Línea 1, cantidad del T3"), (11, "Línea 1")])
         self.assertEqual([e["motivo"] for e in history if e["motivo"]],
                          ["Aclarar cantidad", "Conforme", "Justificar precio", "Cotización vigente", "No procede"])
         self.assertEqual(len({history[i]["autor"] for i in (3, 7, 10)}), 3)
