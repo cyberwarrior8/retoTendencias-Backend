@@ -7141,7 +7141,8 @@
                   "areaId": null,
                   "responsableId": null,
                   "numeroLineas": 0,
-                  "montoAnual": "0.00"
+                  "montoAnual": "0.00",
+                  "estadoPeriodo": "abierto"
                 }
               }
             }
@@ -7274,7 +7275,8 @@
                   "areaId": null,
                   "responsableId": null,
                   "numeroLineas": 0,
-                  "montoAnual": "0.00"
+                  "montoAnual": "0.00",
+                  "estadoPeriodo": "abierto"
                 }
               }
             }
@@ -7547,7 +7549,8 @@
                   "areaId": 15,
                   "responsableId": 1,
                   "numeroLineas": 0,
-                  "montoAnual": "0.00"
+                  "montoAnual": "0.00",
+                  "estadoPeriodo": "abierto"
                 }
               }
             }
@@ -15236,7 +15239,8 @@
           "areaId",
           "responsableId",
           "numeroLineas",
-          "montoAnual"
+          "montoAnual",
+          "estadoPeriodo"
         ],
         "type": "object",
         "properties": {
@@ -15334,6 +15338,9 @@
             "format": "int32"
           },
           "montoAnual": {
+            "type": "string"
+          },
+          "estadoPeriodo": {
             "type": "string"
           }
         }

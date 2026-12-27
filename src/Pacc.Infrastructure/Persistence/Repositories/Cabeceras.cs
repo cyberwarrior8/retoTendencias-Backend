@@ -75,8 +75,10 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
                 r.departamento_id,v.proyecto_id,v.fuente_id,v.area_id,v.responsable_id,v.numero_lineas,
                 (SELECT coalesce(sum(l.importe_anual),0) FROM pacc.linea_requerimiento l
                  WHERE (l.tenant_id,l.ejercicio_id,l.requerimiento_id,l.revision)
-                     =(r.tenant_id,r.ejercicio_id,r.requerimiento_id,v.revision))
+                     =(r.tenant_id,r.ejercicio_id,r.requerimiento_id,v.revision)),
+                pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp())
             FROM pacc.requerimiento r JOIN pacc.ejercicio e USING(tenant_id,ejercicio_id)
+            JOIN pacc.periodo p ON (p.tenant_id,p.ejercicio_id,p.periodo_id)=(r.tenant_id,r.ejercicio_id,r.periodo_id)
             LEFT JOIN pacc.operacion_cabecera o ON o.tenant_id=r.tenant_id AND o.sujeto=$1
                 AND o.referencia=$2 AND o.requerimiento_id=r.requerimiento_id
             JOIN LATERAL (
@@ -104,7 +106,8 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
         while (await rows.ReadAsync(ct))
             borradores.Add(new(rows.GetString(0), rows.GetInt64(1), rows.GetString(2), rows.GetInt64(3),
                 rows.GetInt16(4), rows.GetString(5), rows.GetInt64(6), rows.GetInt64(7), Nullable(8), Nullable(9),
-                Nullable(10), Nullable(11), rows.GetInt32(12), rows.GetDecimal(13).ToString("F2", CultureInfo.InvariantCulture)));
+                Nullable(10), Nullable(11), rows.GetInt32(12), rows.GetDecimal(13).ToString("F2", CultureInfo.InvariantCulture),
+                rows.GetString(14)));
         return borradores.ToArray();
     }
 
