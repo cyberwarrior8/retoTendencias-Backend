@@ -71,7 +71,7 @@ def keycloak(folder, passwords, configure=None, network=None):
         subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
 
 
-def sign_in(browser, issuer, username, password, second_factor=None):
+def sign_in(browser, issuer, username, password, second_factor=None, new_password=None):
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     endpoint = issuer + "/protocol/openid-connect/"
@@ -88,6 +88,13 @@ def sign_in(browser, issuer, username, password, second_factor=None):
         page.locator("#username").fill(username)
         page.locator("#password").fill(password)
         page.locator("#kc-login").click()
+        if new_password is not None:
+            page.locator("#password-new").wait_for(timeout=10000)
+            if not new_password:
+                return None
+            page.locator("#password-new").fill(new_password)
+            page.locator("#password-confirm").fill(new_password)
+            page.locator("#kc-passwd-update-form button.primary").click()
         if second_factor:
             page.locator("#otp").wait_for(timeout=10000)
             code = second_factor()

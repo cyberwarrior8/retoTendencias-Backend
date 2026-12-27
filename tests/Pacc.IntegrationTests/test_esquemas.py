@@ -42,7 +42,7 @@ class Esquemas(unittest.TestCase):
                 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
                 WHERE n.nspname LIKE 'institucion_%' AND c.relkind='r'
                 GROUP BY n.nspname ORDER BY 1"""),
-                "institucion_101|54|t\ninstitucion_202|54|t\ninstitucion_303|54|t")
+                "institucion_101|55|t\ninstitucion_202|55|t\ninstitucion_303|55|t")
             self.assertEqual(db.sql("""
                 SELECT tableoid::regclass,count(*) FROM pacc.organizacion GROUP BY 1 ORDER BY 2
             """), "institucion_202.organizacion|3\ninstitucion_101.organizacion|6")
@@ -78,6 +78,7 @@ class Esquemas(unittest.TestCase):
 
     def test_reversion_con_datos_y_lectores(self):
         with database() as db:
+            db.sql("BEGIN;\n" + (migrate.MIGRATIONS / "046_primer_administrador.down.sql").read_text(encoding="utf8") + "\nCOMMIT;")
             tenant = db.sql(institution("NUEVA"), "pacc_app")
             for kind in ("institucional", "auditoria"):
                 script = (ROOT / f"infra/lectura_{kind}.sql").read_text(encoding="utf8")
@@ -131,6 +132,7 @@ class Esquemas(unittest.TestCase):
     def test_reversion_con_once_instituciones(self):
         # Antes se agotaban los bloqueos al reunir las 594 particiones en una transacción.
         with database() as db:
+            db.sql("BEGIN;\n" + (migrate.MIGRATIONS / "046_primer_administrador.down.sql").read_text(encoding="utf8") + "\nCOMMIT;")
             def migrate_schema(suffix):
                 ddl = (migrate.MIGRATIONS / f"040_esquemas{suffix}.sql").read_text(encoding="utf8")
                 db.sql("BEGIN;\n" + ddl + "\nCOMMIT;")

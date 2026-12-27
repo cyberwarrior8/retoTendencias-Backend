@@ -40,7 +40,9 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
         }
         if (inicial is { TenantId: <= 0 })
             return null;
-        var tenant = inicial?.TenantId ?? await ResolverAsync(emisor, sujeto, ct);
+        var tenant = inicial?.TenantId ?? await ResolverAsync(emisor, sujeto, false, ct);
+        if (tenant is null && await ResolverAsync(emisor, sujeto, true, ct) is long sede)
+            return await AdministradorAsync(sede, emisor, sujeto, ct);
         if (tenant is null)
             return null;
         return await db.EjecutarAsync<SesionAutorizada?>(tenant.Value, async (c, tx, token) =>
@@ -75,11 +77,33 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
         }, ct);
     }
 
-    private async Task<long?> ResolverAsync(string emisor, string sujeto, CancellationToken ct)
+    private Task<SesionAutorizada?> AdministradorAsync(long tenant, string emisor, string sujeto, CancellationToken ct) =>
+        db.EjecutarAsync<SesionAutorizada?>(tenant, async (conn, tx, token) =>
+        {
+            // Solo llega un JWT de sesión después de completar las acciones requeridas por Keycloak.
+            await using var cmd = new NpgsqlCommand("SELECT pacc.activar_administrador($1,$2,$3)", conn, tx);
+            cmd.Parameters.AddWithValue(tenant);
+            cmd.Parameters.AddWithValue(emisor);
+            cmd.Parameters.AddWithValue(sujeto);
+            if (await cmd.ExecuteScalarAsync(token) is not true)
+                return null;
+            return new SesionAutorizada(sujeto, tenant, "", "administrador", null,
+                [
+                    "sesion.consultar", "instituciones.consultar", "instituciones.administrar",
+                    "roles.administrar", "usuarios.consultar", "usuarios.administrar",
+                    "organizacion.administrar", "catalogo.consultar", "catalogo.administrar",
+                    "techos.consultar", "techos.administrar", "auditoria.consultar",
+                    "periodos.consultar", "periodos.administrar", "planes.consultar",
+                    "planes.consolidar", "planes.recuperar", "planes.exportar_dgcp"
+                ]);
+        }, ct);
+
+    private async Task<long?> ResolverAsync(string emisor, string sujeto, bool administrador, CancellationToken ct)
     {
         try
         {
-            await using var cmd = origen.CreateCommand("SELECT pacc.institucion_usuario($1,$2)");
+            await using var cmd = origen.CreateCommand(administrador
+                ? "SELECT pacc.institucion_administrador($1,$2)" : "SELECT pacc.institucion_usuario($1,$2)");
             cmd.Parameters.AddWithValue(emisor);
             cmd.Parameters.AddWithValue(sujeto);
             return await cmd.ExecuteScalarAsync(ct) as long?;

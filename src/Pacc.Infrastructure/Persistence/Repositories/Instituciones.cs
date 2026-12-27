@@ -4,10 +4,11 @@ using NpgsqlTypes;
 using Pacc.Application;
 using Pacc.Application.Identity.Contracts;
 using Pacc.Application.Identity.Ports;
+using Pacc.Infrastructure.Identity;
 
 namespace Pacc.Infrastructure.Persistence.Repositories;
 
-public sealed class Instituciones(BaseInstitucional db) : IInstituciones
+public sealed class Instituciones(BaseInstitucional db, MembresiasJson directorio) : IInstituciones
 {
     public Task<string?> NombreActivoAsync(long tenantId, CancellationToken ct) =>
         db.EjecutarAsync(tenantId, async (conn, tx, token) =>
@@ -22,11 +23,21 @@ public sealed class Instituciones(BaseInstitucional db) : IInstituciones
         }, ct);
 
     public Task<Institucion[]> LeerAsync(SesionAutorizada actor, long? id, CancellationToken ct) =>
-        db.RegistroAsync(actor, (c, t, token) => Obtener(c, t, id, token), ct);
+        db.RegistroAsync(actor, (c, t, token) => Obtener(c, t, id, actor.EsPlataforma(), token), ct);
 
-    private static async Task<Institucion[]> Obtener(NpgsqlConnection conn, NpgsqlTransaction tx, long? id,
+    private async Task<Institucion[]> Obtener(NpgsqlConnection conn, NpgsqlTransaction tx, long? id, bool plataforma,
         CancellationToken ct)
     {
+        Dictionary<long, AdministradorInstitucional> estados = [];
+        if (plataforma)
+        {
+            await using var consulta = new NpgsqlCommand("SELECT * FROM pacc.estado_administradores()", conn, tx);
+            await using var datos = await consulta.ExecuteReaderAsync(ct);
+            while (await datos.ReadAsync(ct))
+                estados[datos.GetInt64(0)] = new(datos.GetBoolean(1) ? "activo" : "pendiente", datos.GetInt64(2));
+            foreach (var tenant in await directorio.AdministradoresAsync(ct))
+                estados[tenant] = new("activo", 0);
+        }
         await using var cmd = new NpgsqlCommand("SELECT * FROM pacc.instituciones_visibles($1)", conn, tx);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
@@ -35,7 +46,8 @@ public sealed class Instituciones(BaseInstitucional db) : IInstituciones
             result.Add(new Institucion(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), rows.GetString(3),
                 rows.GetBoolean(4), rows.GetInt64(5), rows.GetInt16(6), rows.GetString(7),
                 JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rows.GetString(8))!,
-                rows.IsDBNull(9) ? null : Convert.ToBase64String(rows.GetFieldValue<byte[]>(9)), rows.GetInt64(10)));
+                rows.IsDBNull(9) ? null : Convert.ToBase64String(rows.GetFieldValue<byte[]>(9)), rows.GetInt64(10),
+                plataforma ? estados.GetValueOrDefault(rows.GetInt64(0), new AdministradorInstitucional("sin_administrador", 0)) : null));
         return result.ToArray();
     }
 
@@ -51,7 +63,7 @@ public sealed class Instituciones(BaseInstitucional db) : IInstituciones
     {
         // Tras la baja el administrador institucional pierde de inmediato su permiso de lectura.
         var cierrePropio = datos is EstadoInstitucion { Activa: false } && !actor.EsPlataforma();
-        var previa = cierrePropio ? (await Obtener(conn, tx, id, token)).SingleOrDefault() : null;
+        var previa = cierrePropio ? (await Obtener(conn, tx, id, false, token)).SingleOrDefault() : null;
         if (previa is not null && previa.Revision != revision)
             throw new FalloOperacion(409);
         await using var cmd = new NpgsqlCommand(
@@ -67,7 +79,7 @@ public sealed class Instituciones(BaseInstitucional db) : IInstituciones
             var saved = (long)(await cmd.ExecuteScalarAsync(token))!;
             if (previa is not null)
                 return previa with { Activa = false, Revision = previa.Revision + 1 };
-            return (await Obtener(conn, tx, saved, token)).Single();
+            return (await Obtener(conn, tx, saved, actor.EsPlataforma(), token)).Single();
         }
         catch (PostgresException error)
         {

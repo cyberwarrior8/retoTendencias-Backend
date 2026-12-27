@@ -99,7 +99,7 @@ internal static class Identidad
                 http.Connection.RemoteIpAddress?.ToString() ?? "local",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
         });
-        builder.Services.AddSingleton(new MembresiasJson(options["MembershipsPath"]));
+        builder.Services.AddSingleton(new MembresiasJson(options["MembershipsPath"], issuer));
         builder.Services.AddScoped<IMembresias, Membresias>();
         if (administrar)
         {
@@ -109,6 +109,10 @@ internal static class Identidad
             builder.Services.AddScoped<IRoles>(sp => sp.GetRequiredService<Usuarios>());
             builder.Services.AddScoped<AdministrarRoles>();
             builder.Services.AddScoped<AdministrarUsuarios>();
+            builder.Services.AddSingleton<ClavesTemporales>();
+            builder.Services.AddScoped<PrimerAdministrador>();
+            builder.Services.AddScoped<IAltaAdministrador>(sp => new AltaAdministrador(
+                sp.GetRequiredService<BaseInstitucional>(), sp.GetRequiredService<MembresiasJson>(), issuer ?? ""));
             builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             builder.Services.AddScoped<IProveedorIdentidad>(sp =>

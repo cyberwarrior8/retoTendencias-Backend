@@ -40,6 +40,8 @@ class TestDatabase:
             series = (*series, "044_avisos_pendientes")
         if {"008_techos", "020_lineas", "024_resoluciones", "025_presupuesto_aprobacion"}.intersection(series) and "045_reparto" not in series:
             series = (*series, "045_reparto")
+        if "046_primer_administrador" not in series:
+            series = (*series, "046_primer_administrador")
         for name in reversed(series):
             apply(name + ".down")
         for name in series:

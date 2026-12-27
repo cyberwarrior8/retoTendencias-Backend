@@ -28,6 +28,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const byId = id => document.getElementById(id);
   const main = document.querySelector("main");
   const form = byId("kc-form-login");
+  if (!form) return;
   const username = byId("username");
   const password = byId("password");
   const submit = byId("kc-login");

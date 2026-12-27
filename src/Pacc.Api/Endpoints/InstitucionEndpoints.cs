@@ -23,6 +23,15 @@ internal static class InstitucionEndpoints
         group.MapPut("/{id:long}", (long id, DatosInstitucion datos, HttpContext http, AdministrarInstituciones servicio,
             CancellationToken ct) => servicio.GuardarAsync(http.Sesion(), id, datos, ct))
             .WithName("EditarInstitucion").Respuestas();
+        group.MapPost("/{id:long}/administrador/clave", (long id, SolicitudAdministrador datos, HttpContext http,
+            PrimerAdministrador servicio, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return servicio.PrepararAsync(http.Sesion(), id, datos, ct);
+        }).WithName("PrepararPrimerAdministrador").Respuestas();
+        group.MapPost("/{id:long}/administrador", (long id, ConfirmacionClave datos, HttpContext http,
+            PrimerAdministrador servicio, CancellationToken ct) =>
+            servicio.ConfirmarAsync(http.Sesion(), id, datos, ct)).WithName("ConfirmarPrimerAdministrador").Respuestas();
         group.MapPut("/{id:long}/estado", (long id, EstadoInstitucion estado, HttpContext http, AdministrarInstituciones servicio,
             CancellationToken ct) => servicio.EstadoAsync(http.Sesion(), id, estado, ct))
             .WithName("CambiarEstadoInstitucion").Respuestas();

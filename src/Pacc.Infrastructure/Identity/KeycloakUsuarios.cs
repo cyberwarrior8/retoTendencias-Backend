@@ -10,9 +10,16 @@ namespace Pacc.Infrastructure.Identity;
 public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? secreto, bool desarrollo)
     : IProveedorIdentidad
 {
-    private sealed record Cuenta(string Id, string Username, string? Email);
+    private sealed record Cuenta(string Id, string Username, string? Email, string[]? RequiredActions);
+    private sealed record Destino(string Emisor, string Cuenta, string Correo, string? Sujeto, string? Pendiente);
 
-    public async Task<ResultadoProveedor> EjecutarAsync(Usuario usuario, CancellationToken ct)
+    public Task<ResultadoProveedor> TemporalAsync(CuentaTemporal cuenta, string clave, CancellationToken ct) =>
+        EjecutarAsync(new(cuenta.Emisor, cuenta.Cuenta, cuenta.Correo, cuenta.Sujeto, "temporal"), clave, ct);
+
+    public Task<ResultadoProveedor> EjecutarAsync(Usuario usuario, CancellationToken ct) =>
+        EjecutarAsync(new(usuario.Emisor, usuario.Cuenta, usuario.Correo, usuario.Sujeto, usuario.Pendiente), null, ct);
+
+    private async Task<ResultadoProveedor> EjecutarAsync(Destino usuario, string? clave, CancellationToken ct)
     {
         string? sujeto = usuario.Sujeto;
         int realm = emisor.LastIndexOf("/realms/", StringComparison.Ordinal);
@@ -61,7 +68,7 @@ public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? sec
                     return new(true, null, "CUENTA_DESACTIVADA");
                 else
                 {
-                    using var alta = await Enviar(HttpMethod.Post, usuarios, new
+                    object perfil = clave is null ? new
                     {
                         username = usuario.Cuenta,
                         email = usuario.Correo,
@@ -70,17 +77,45 @@ public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? sec
                         firstName = "Usuario",
                         lastName = "PACC",
                         requiredActions = new[] { "VERIFY_EMAIL", "UPDATE_PASSWORD" }
-                    });
+                    } : new
+                    {
+                        username = usuario.Cuenta,
+                        email = usuario.Correo,
+                        enabled = true,
+                        emailVerified = false,
+                        firstName = "Usuario",
+                        lastName = "PACC",
+                        requiredActions = new[] { "UPDATE_PASSWORD" },
+                        credentials = new[] { new { type = "password", temporary = true, value = clave } }
+                    };
+                    using var alta = await Enviar(HttpMethod.Post, usuarios, perfil);
                     if (alta.StatusCode == HttpStatusCode.Conflict)
                         return new(false, null, "IDP_CUENTA_INCOMPATIBLE");
                     alta.EnsureSuccessStatusCode();
                     sujeto = alta.Headers.Location?.Segments.LastOrDefault();
+                    if (clave is not null && Guid.TryParse(sujeto, out _))
+                        return new(true, sujeto, "CAMBIO_REQUERIDO");
                 }
             }
             if (!Guid.TryParse(sujeto, out _))
                 return new(false, usuario.Sujeto, "IDP_CUENTA_INCOMPATIBLE");
 
             var ruta = usuarios + "/" + Uri.EscapeDataString(sujeto);
+            if (clave is not null)
+            {
+                // Si ya cambió la contraseña no se permite restablecerla desde el alta,
+                // aunque la aplicación todavía no haya recibido el primer acceso.
+                using var consulta = await Enviar(HttpMethod.Get, ruta);
+                consulta.EnsureSuccessStatusCode();
+                var actual = await consulta.Content.ReadFromJsonAsync<Cuenta>(token);
+                if (actual?.Id != sujeto || actual.Username != usuario.Cuenta || actual.Email != usuario.Correo ||
+                    actual.RequiredActions?.Contains("UPDATE_PASSWORD") != true)
+                    return new(false, sujeto, "IDP_CUENTA_INCOMPATIBLE");
+                using var cambio = await Enviar(HttpMethod.Put, ruta + "/reset-password",
+                    new { type = "password", temporary = true, value = clave });
+                cambio.EnsureSuccessStatusCode();
+                return new(true, sujeto, "CAMBIO_REQUERIDO");
+            }
             if (usuario.Pendiente is "invitar" or "recuperar")
             {
                 bool invitar = usuario.Pendiente == "invitar";

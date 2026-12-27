@@ -1,4 +1,5 @@
 """BE-01-02. API real, Keycloak y PostgreSQL desechables."""
+from concurrent.futures import ThreadPoolExecutor
 import base64
 import json
 import os
@@ -21,40 +22,112 @@ class Instituciones(unittest.TestCase):
         req = Request(self.base + path, method=method, headers={
             "Authorization": "Bearer " + self.tokens[account],
             "Content-Type": "application/json", "X-Forwarded-For": "192.0.2.64",
-            **({"X-Pacc-Entrada": "institucion.A"} if path == SESSION and account == "admin-a" else {}),
+            **({"X-Pacc-Entrada": "institucion.VACIA" if account == "inicial" else "institucion.A"}
+               if path == SESSION else {}),
         }, data=None if data is None else json.dumps(data).encode())
         try:
-            response = dev.HTTP.open(req, timeout=10)
+            response = dev.HTTP.open(req, timeout=30)
         except HTTPError as error:
             response = error
         with response:
             body = json.load(response)
-            self.assertEqual(response.status, expected, (path, method, body))
-            if expected >= 400:
+            self.assertIn(response.status, expected if isinstance(expected, tuple) else (expected,), (path, method, response.status))
+            if response.status == 200 and path.endswith("/clave"):
+                self.assertIn("no-store", response.headers.get("Cache-Control", ""))
+            if response.status >= 400:
                 self.assertEqual(response.headers.get_content_type(), "application/problem+json")
                 self.assertTrue(body["correlationId"])
             return body
 
     def test_gestion(self):
         accounts = {"planificador-b": "USER_B", "admin-a": "ADMIN_A", "plataforma": "PLATFORM"}
-        passwords = {k: secrets.token_hex(24) for k in ("USER_A", *accounts.values())}
+        passwords = {k: secrets.token_hex(24) for k in ("USER_A", "OIDC_USERS", *accounts.values())}
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
             folder = Path(tmp)
-            with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=120)) as issuer, \
+            with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=300)) as issuer, \
                     sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf8"))
                 directory["emisor"] = issuer
                 grants = folder / "membresias.json"
                 grants.write_text(json.dumps(directory))
-                config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
+                config = {"Oidc__UsersSecret": passwords["OIDC_USERS"], "Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
                           "ConnectionStrings__Pacc": db.connection_string, "Oidc__MembershipsPath": str(grants),
                           "NO_PROXY": "localhost,127.0.0.1"}
                 with server("Development", config) as self.base:
                     self.tokens = {user: sign_in(browser, issuer, user, passwords[key])["access_token"]
                                    for user, key in accounts.items()}
-                    browser.close()
                     self.check_flow(db)
+                    self.primer_administrador(db, browser, issuer)
+                    browser.close()
+
+    def primer_administrador(self, db, browser, issuer):
+        platform = "plataforma"
+        admin = "/administrador"
+        proposed = {"nombre": "Administradora local", "correo": "inicial@example.invalid", "revisionEsperada": 0}
+        initial = self.request(platform, 200, ROUTE + "/101")
+        self.assertEqual(initial["administrador"]["estado"], "activo")
+        self.assertNotIn("administrador", self.request("admin-a", 200, ROUTE + "/101"))
+        self.request(platform, 409, ROUTE + "/101" + admin + "/clave", "POST", proposed)
+        payload = {"codigo": "VACIA", "nombre": "Sin departamentos", "dominio": "vac.example.invalid",
+                   "anio": 2026, "moneda": "DOP", "parametros": {}, "logoPng": None}
+        created = self.request(platform, 201, ROUTE, "POST", payload)
+        tenant = created["tenantId"]
+        route = f"{ROUTE}/{tenant}"
+        self.assertEqual(created["administrador"], {"estado": "sin_administrador", "revision": 0})
+        self.assertEqual(db.sql(f"SELECT count(*) FROM institucion_{tenant}.organizacion"), "0")
+        self.request("admin-a", 403, route + admin + "/clave", "POST", proposed)
+        self.request(platform, 422, route + admin + "/clave", "POST", proposed | {"correo": "invalid"})
+
+        def preview(data):
+            return self.request(platform, 200, route + admin + "/clave", "POST", data)
+
+        def confirm(view, expected):
+            return self.request(platform, expected, route + admin, "POST",
+                                {"referencia": view["referencia"], "guardada": True})
+
+        duplicate = preview(proposed | {"correo": "admin-a@example.invalid"})
+        confirm(duplicate, 409)
+        self.assertEqual(self.request(platform, 200, route)["administrador"], created["administrador"])
+        views = [preview(proposed) for _ in range(2)]
+        self.assertTrue(views[0]["claveTemporal"] != views[1]["claveTemporal"])
+        proof = {"referencia": views[0]["referencia"], "guardada": True}
+        self.request(platform, 409, ROUTE + "/202" + admin, "POST", proof)
+        self.request(platform, 422, route + admin, "POST", proof | {"guardada": False})
+        self.request("admin-a", 403, route + admin, "POST", proof)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda v: confirm(v, (200, 409)), views))
+        self.assertEqual(sum(r.get("estado") == "pendiente" for r in results), 1)
+        self.assertEqual(sum(r.get("status") == 409 for r in results), 1)
+        for view in views:
+            confirm(view, 409)
+        self.assertEqual(db.sql(f"SELECT count(*) FROM institucion_{tenant}.administrador_inicial"), "1")
+        self.assertNotIn("claveTemporal", json.dumps(results))
+        status = self.request(platform, 200, route)["administrador"]
+        self.assertEqual(status, {"estado": "pendiente", "revision": 1})
+        self.request(platform, 409, route + admin + "/clave", "POST", proposed)
+        self.request(platform, 422, route + admin + "/clave", "POST", proposed | {"revisionEsperada": 1})
+        reset = preview({"revisionEsperada": 1})
+        self.assertEqual(confirm(reset, 200), {"estado": "pendiente", "revision": 2})
+        email, temporary = proposed["correo"], reset["claveTemporal"]
+        self.assertIsNone(sign_in(browser, issuer, email, temporary, new_password=""))
+        self.assertEqual(self.request(platform, 200, route)["administrador"]["estado"], "pendiente")
+        password = secrets.token_urlsafe(24)
+        self.tokens["inicial"] = sign_in(browser, issuer, email, temporary, new_password=password)["access_token"]
+        self.request(platform, 409, route + admin, "POST", {"referencia": preview({"revisionEsperada": 2})["referencia"],
+                                                           "guardada": True})
+        session = self.request("inicial", 200, SESSION)
+        self.assertEqual((session["rol"], session["tenantId"], session["departamentoId"]),
+                         ("administrador", tenant, None))
+        self.assertIn("usuarios.administrar", session["permisos"])
+        self.assertNotIn("instituciones.plataforma", session["permisos"])
+        self.assertEqual(self.request(platform, 200, route)["administrador"]["estado"], "activo")
+        self.request(platform, 409, route + admin + "/clave", "POST", {"revisionEsperada": 3})
+        self.request("inicial", 404, ROUTE + "/101")
+        trace = db.sql(f"SELECT json_agg(e) FROM pacc.evento_auditoria e WHERE tenant_id={tenant} "
+                       "AND entidad='administrador_inicial'")
+        self.assertEqual(len(json.loads(trace)), 3)
+        self.assertFalse(any(s in trace for s in (email, temporary, password, proposed["nombre"])))
 
     def check_flow(self, db):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
@@ -78,7 +151,7 @@ class Instituciones(unittest.TestCase):
         tenant = created["tenantId"]
         self.assertEqual(db.sql(f"""
             SELECT count(*) FROM pg_class WHERE relnamespace='institucion_{tenant}'::regnamespace
-                AND relispartition AND relkind='r'"""), "54")
+                AND relispartition AND relkind='r'"""), "55")
         for table in ("ejercicio", "configuracion", "logo_institucion", "historial_institucion", "evento_auditoria"):
             self.assertEqual(db.sql(f"SELECT tenant_id FROM institucion_{tenant}.{table}"), str(tenant))
         self.assertEqual(created["dominio"], "nueva.example.invalid")
@@ -136,11 +209,11 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(db.sql(auditor + "SELECT count(*) FROM auditoria_101.eventos", "postgres"), "0")
         self.request(admin, 403, SESSION)
         self.request(admin, 403, own)
-        self.assertEqual(self.request(platform, 200, own), inactive)
+        self.assertEqual(self.request(platform, 200, own), inactive | {"administrador": {"estado": "activo", "revision": 0}})
         self.assertTrue(self.request(platform, 200, other)["activa"])
         active = self.request(platform, 200, own + "/estado", "PUT", {"activa": True, "revisionEsperada": 3})
         self.assertTrue(active["activa"])
-        self.assertEqual(self.request(admin, 200, own), active)
+        self.assertEqual(self.request(admin, 200, own) | {"administrador": {"estado": "activo", "revision": 0}}, active)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.historial_institucion"), "4")
         self.assertEqual(db.sql("SELECT anterior->>'dominio' FROM pacc.historial_institucion "
                                 "WHERE tenant_id=101 AND revision=2"), "a.example.invalid")
