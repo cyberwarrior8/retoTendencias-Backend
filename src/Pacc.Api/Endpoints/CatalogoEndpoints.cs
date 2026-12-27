@@ -30,6 +30,14 @@ internal static class CatalogoEndpoints
             servicio.ReferenciasAsync(http.Sesion(), ct))
             .WithName("ReferenciasCatalogo").WithSummary("Obtener códigos activos de la institución").Respuestas();
 
+        group.MapGet("/referencias/gestion", (HttpContext http, AdministrarCatalogo servicio, CancellationToken ct) =>
+            servicio.DirectorioAsync(http.Sesion(), ct))
+            .WithName("GestionReferencias").WithSummary("Referencias activas e inactivas para administración").Respuestas();
+
+        group.MapPut("/referencias/gestion", (CambioReferencia datos, HttpContext http,
+            AdministrarCatalogo servicio, CancellationToken ct) => servicio.GuardarReferenciaAsync(http.Sesion(), datos, ct))
+            .WithName("GuardarReferencia").WithSummary("Crear con revisión cero o actualizar por revisión").Respuestas();
+
         group.MapPost("/insumos", (DatosInsumo datos, HttpContext http, AdministrarCatalogo servicio, CancellationToken ct) =>
             Escribir(http, () => servicio.GuardarAsync(http.Sesion(), null, datos, ct), true))
             .WithName("CrearInsumo").WithSummary("Dar de alta un insumo sin revisión previa")

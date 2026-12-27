@@ -67,6 +67,36 @@ class Catalogo(unittest.TestCase):
                     browser.close()
                     self.maintenance()
                     self.imports(db, directory, grants)
+                    self.references(db)
+
+    def references(self, db):
+        manage = REFS + "/gestion"
+        data = {"tipo": "unidades", "codigo": "UND", "nombre": "Unidad A", "activo": True, "revisionEsperada": 0}
+        self.request(manage, 403, user="a")
+        self.request(manage, 403, data, "PUT", user="a")
+        self.request(manage, 400, data | {"tenantId": 202}, "PUT")
+        self.request(manage, 422, data | {"tipo": "unspsc"}, "PUT")
+        self.request(manage, 422, data | {"nombre": "  "}, "PUT")
+        for kind, code in (("unspsc", "10101010"), ("auxiliares", "A.10"), ("unidades", "UND")):
+            change = data | {"tipo": kind, "codigo": code}
+            self.assertEqual(self.request(manage, 200, change, "PUT")["revision"], 1)
+            self.request(manage, 409, change, "PUT")
+        item = {"codigo": "PRUEBA-GAP", "nombre": "Prueba", "codigoUnspsc": "10101010", "codigoAuxiliar": "A.10",
+                "codigoUnidad": "UND", "precioReferencia": "1.00", "estado": "ACTIVO", "vigenteDesde": "2026-01-01",
+                "referenciaOperacion": "gap03"}
+        self.request(ITEMS, 201, item, "POST")
+        update = data | {"nombre": "Unidad revisada", "activo": False, "revisionEsperada": 1}
+        self.assertEqual(self.request(manage, 200, update, "PUT")["revision"], 2)
+        self.request(manage, 409, update, "PUT")
+        self.assertNotIn("UND", [r["codigo"] for r in self.request(REFS)["unidades"]])
+        self.assertIn({"codigo": "UND", "nombre": "Unidad B"}, self.request(REFS, user="b")["unidades"])
+        self.assertIn(False, [r["activo"] for r in self.request(manage) if r["codigo"] == "UND"])
+        self.assertEqual(self.request(ITEMS + "?codigo=PRUEBA-GAP&fecha=2027-01-01")["total"], 0)
+        self.assertEqual(self.request(ITEMS + "?codigo=PRUEBA-GAP&vista=historial")["items"][0]["codigoUnidad"], "UND")
+        self.request(ITEMS, 422, item | {"codigo": "PRUEBA-BAJA", "referenciaOperacion": "inactiva"}, "POST")
+        self.request(manage, 200, data | {"revisionEsperada": 2}, "PUT")
+        self.assertEqual(db.sql("""SELECT count(*) FROM pacc.evento_auditoria
+            WHERE entidad='referencia_catalogo' AND clave='unidades:UND' AND tenant_id=101"""), "3")
 
     def maintenance(self):
         self.request(ITEMS, 403, user="platform")

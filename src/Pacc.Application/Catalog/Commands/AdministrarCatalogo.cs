@@ -33,6 +33,34 @@ public sealed class AdministrarCatalogo(ICatalogo catalogo, IImportadorCatalogo 
         return catalogo.ConsultarAsync(sesion.TenantId, q, fecha, vista, q.Pagina ?? 1, q.Tamano ?? 25, ct);
     }
 
+    public Task<ReferenciaAdministrada[]> DirectorioAsync(SesionAutorizada sesion, CancellationToken ct)
+    {
+        Autorizar(sesion, true);
+        return catalogo.DirectorioAsync(sesion.TenantId, ct);
+    }
+
+    public Task<ReferenciaAdministrada> GuardarReferenciaAsync(SesionAutorizada sesion, CambioReferencia datos,
+        CancellationToken ct)
+    {
+        Autorizar(sesion, true);
+        var patron = datos.Tipo switch
+        {
+            "unspsc" => @"^[0-9]{8}\z",
+            "auxiliares" => @"^[A-Z0-9.-]{2,20}\z",
+            "unidades" => @"^[A-Z0-9]{2,16}\z",
+            _ => throw Invalido("tipo", "Elija una familia de referencias.")
+        };
+        if (datos.Codigo is not { Length: <= 20 } || !System.Text.RegularExpressions.Regex.IsMatch(datos.Codigo, patron))
+            throw Invalido("codigo", "Revise el formato del código.");
+        if (string.IsNullOrWhiteSpace(datos.Nombre) || datos.Nombre.EnumerateRunes().Count() > 200 ||
+            datos.Nombre.Any(char.IsControl))
+            throw Invalido("nombre", "Indique un nombre de hasta 200 caracteres.");
+        if (datos.RevisionEsperada < 0 || datos.RevisionEsperada == 0 && !datos.Activo)
+            throw Invalido("revisionEsperada", "Use cero y estado activo para crear, o la revisión actual para editar.");
+        return catalogo.GuardarReferenciaAsync(sesion.TenantId, sesion.Sujeto,
+            datos with { Nombre = datos.Nombre.Trim() }, ct);
+    }
+
     public Task<ReferenciasCatalogo> ReferenciasAsync(SesionAutorizada sesion, CancellationToken ct)
     {
         Autorizar(sesion);
