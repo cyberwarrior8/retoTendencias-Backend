@@ -134,11 +134,14 @@ class Consolidacion(EscenarioConsolidacion):
              AND a.posterior->>'referenciaOperacion'=v.operacion::text
              AND (a.posterior->>'total')::numeric=v.total)"""), "2|14|18|2")
         self.assertEqual(balances(db), after)
-        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "suspender", "revisionEsperada": 1})
+        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         self.fallo(self.nueva(2), 409, "PERIODO_NO_DISPONIBLE")
         self.fallo(self.nueva(1), 409, "REVISION_OBSOLETA")
         self.assertEqual(self.consolidar(data), result)
-        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "cerrar", "revisionEsperada": 2})
+        # El último día ya pasó. La consulta y la consolidación siguen disponibles.
+        db.sql(f"""UPDATE pacc.periodo SET estado='abierto',revision=3,desde='2000-01-01',hasta='2000-12-31'
+                   WHERE tenant_id=101 AND periodo_id={self.draft['periodoId']}""")
+        self.assertEqual(self.request(ADMIN, 200, preview)["estadoPeriodo"], "cerrado")
         closed = self.consolidar(self.nueva(3))["version"]
         self.assertEqual((closed["total"], closed["grupos"]), (recent["total"], recent["grupos"]))
 

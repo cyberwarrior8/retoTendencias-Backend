@@ -119,12 +119,21 @@ class Area(EscenarioAprobacion):
         self.asignar(DIRECTOR)
         second = self.enviar() + "/acciones"
         control = f"/api/v1/periodos/{period}/estado"
-        for action, revision in (("suspender", 1), ("cerrar", 3)):
-            self.request(ADMIN, 200, control, "PUT", {"accion": action, "revisionEsperada": revision})
-            self.assertEqual(self.request(DIRECTOR, 409, second, "POST", approve())["code"], "PERIODO_NO_DISPONIBLE")
-            self.assertEqual(self.request(DIRECTOR, 200, path, "POST", data), accepted)
-            self.assertEqual(self.request(PRESUPUESTO, 200, NEXT), [approved])
-            self.request(ADMIN, 200, control, "PUT", {"accion": "reabrir", "revisionEsperada": revision + 1})
+        self.request(ADMIN, 200, control, "PUT",
+                     {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
+        self.assertEqual(self.request(DIRECTOR, 409, second, "POST", approve())["code"], "PERIODO_NO_DISPONIBLE")
+        self.assertEqual(self.request(PRESUPUESTO, 200, NEXT), [approved | {"estadoPeriodo": "suspendido"}])
+        self.request(ADMIN, 200, control, "PUT",
+                     {"accion": "reanudar", "motivo": "Revisión concluida", "revisionEsperada": 2})
+        # Simular el fin del plazo sin transición manual. Las decisiones previas siguen consultables.
+        db.sql(f"""UPDATE pacc.periodo SET desde='2000-01-01',hasta='2000-12-31'
+                   WHERE tenant_id=101 AND periodo_id={period}""")
+        self.assertEqual(self.request(DIRECTOR, 409, second, "POST", approve())["code"], "PERIODO_NO_DISPONIBLE")
+        self.assertEqual(self.request(DIRECTOR, 200, path, "POST", data), accepted)
+        self.assertEqual(self.request(PRESUPUESTO, 200, NEXT), [approved | {"estadoPeriodo": "cerrado"}])
+        self.assertEqual(self.request(DIRECTOR, 200, QUEUE)[0]["estadoPeriodo"], "cerrado")
+        db.sql(f"""UPDATE pacc.periodo SET desde='{self.draft['anio']}-01-01',hasta='{self.draft['anio']}-12-31'
+                   WHERE tenant_id=101 AND periodo_id={period}""")
         self.request(DIRECTOR, 200, second, "POST", approve())
         self.assertEqual(db.sql("""SELECT count(*) FROM pacc.transicion_requerimiento
             WHERE accion='AprobarArea' AND motivo IS NULL"""), "1")

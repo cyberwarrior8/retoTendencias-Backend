@@ -117,7 +117,7 @@ class Envio(EscenarioBorrador):
         self.assertEqual(self.request(A, 409, expensive + "/acciones", "POST", send(3))["code"],
                          "INSUMO_ACTUALIZADO")
         self.request(ADMIN, 200, "/api/v1/periodos/" + str(pid) + "/estado", "PUT",
-                     {"accion": "cerrar", "revisionEsperada": 1})
+                     {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         self.assertEqual(self.request(A, 409, expensive + "/acciones", "POST", send(3))["code"],
                          "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.request(A, 200, path, "POST", data), accepted)

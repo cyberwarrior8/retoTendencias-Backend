@@ -11,6 +11,9 @@ internal static class PeriodoEndpoints
     internal static void MapPeriodos(this WebApplication app)
     {
         var grupo = app.MapGroup(Ruta).RequireAuthorization().WithTags("Periodos");
+        grupo.MapGet("/reloj", (HttpContext http, AdministrarPeriodos servicio, CancellationToken ct) =>
+            servicio.MilisegundosHastaMedianocheAsync(http.Sesion(), ct)).WithName("RelojFiscal")
+            .WithSummary("Milisegundos hasta la próxima medianoche de Santo Domingo").Respuestas();
         grupo.MapGet("/ejercicios", (HttpContext http, AdministrarPeriodos servicio, CancellationToken ct) =>
             servicio.EjerciciosAsync(http.Sesion(), ct)).WithName("ListarEjercicios").Respuestas();
         grupo.MapGet("", (long? ejercicioId, HttpContext http, AdministrarPeriodos servicio, CancellationToken ct) =>

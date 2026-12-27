@@ -127,7 +127,7 @@ class Publicacion(EscenarioPublicacion):
         fifth = self.consolidar(self.nueva())["version"]["versionId"]
         self.assertEqual(self.decidir(fourth, publicar(), 409)["code"], "REVISION_OBSOLETA")
         self.decidir(fifth, aprobar())
-        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "suspender", "revisionEsperada": 1})
+        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         self.assertEqual(self.decidir(fifth, publicar(), 409)["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.decidir(v2, winner), published)
         self.assertEqual(self.publicada(), latest)

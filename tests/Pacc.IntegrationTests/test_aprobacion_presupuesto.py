@@ -110,9 +110,9 @@ class AprobacionPresupuesto(EscenarioPresupuesto):
         self.assertEqual(before, balances(db))
 
         period = f"/api/v1/periodos/{self.draft['periodoId']}/estado"
-        self.request(ADMIN, 200, period, "PUT", {"accion": "suspender", "revisionEsperada": 1})
+        self.request(ADMIN, 200, period, "PUT", {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         self.assertEqual(self.request(PRESUPUESTO, 409, first, "POST", data)["code"], "PERIODO_NO_DISPONIBLE")
-        self.request(ADMIN, 200, period, "PUT", {"accion": "reabrir", "revisionEsperada": 2})
+        self.request(ADMIN, 200, period, "PUT", {"accion": "reanudar", "motivo": "Revisión institucional", "revisionEsperada": 2})
         db.sql(CONTEXT + """UPDATE pacc.techo SET monto=59.99,revision=revision+1
             WHERE tenant_id=101 AND fuente_id IS NOT NULL""")
         reduced = balances(db)
@@ -183,7 +183,7 @@ class AprobacionPresupuesto(EscenarioPresupuesto):
         self.assertEqual([entry["estado"] for entry in history[-2:]], ["aprobado_area", "aprobado_presupuesto"])
         self.assertEqual(after, balances(db))
         after = self.missing_limit(db)
-        self.request(ADMIN, 200, period, "PUT", {"accion": "cerrar", "revisionEsperada": 3})
+        self.request(ADMIN, 200, period, "PUT", {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 3})
         self.assertEqual(self.request(PRESUPUESTO, 200, path, "POST", request), approved)
         self.assertEqual(self.request(PRESUPUESTO, 409, loser[2], "POST", loser[3])["code"], "PERIODO_NO_DISPONIBLE")
         self.request(ADMIN, 200, permissions, "PUT", {

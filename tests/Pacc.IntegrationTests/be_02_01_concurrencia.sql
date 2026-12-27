@@ -23,9 +23,9 @@ BEGIN
     SELECT pid INTO STRICT pid_b FROM dblink('b','SELECT pg_backend_pid()') AS p(pid integer);
     PERFORM dblink_exec('a',inicio);
     PERFORM dblink_exec('b',inicio);
-    PERFORM FROM dblink('a',format($cerrar$
-        SELECT pacc.gestionar_periodo(101,'administrador','cerrar',%s,%s,NULL,NULL,NULL)
-    $cerrar$,actual.periodo_id,actual.revision)) AS a(id bigint);
+    PERFORM FROM dblink('a',format($suspender$
+        SELECT pacc.gestionar_periodo(101,'administrador','suspender',%s,%s,NULL,NULL,NULL,'Revisión institucional')
+    $suspender$,actual.periodo_id,actual.revision)) AS a(id bigint);
     IF dblink_send_query('b',format('SELECT pacc.exigir_periodo_abierto(101,%s,%s)',
                                     actual.ejercicio_id,actual.periodo_id)) <> 1 THEN
         RAISE EXCEPTION 'No se inició la captura';
@@ -33,14 +33,14 @@ BEGIN
     fin := clock_timestamp()+interval '5 seconds';
     WHILE NOT (pid_a=ANY(pg_blocking_pids(pid_b))) LOOP
         IF clock_timestamp()>fin OR dblink_is_busy('b')=0 THEN
-            RAISE EXCEPTION 'La captura no esperó al cierre pendiente';
+            RAISE EXCEPTION 'La captura no esperó a la suspensión pendiente';
         END IF;
         PERFORM pg_sleep(0.01);
     END LOOP;
     PERFORM dblink_exec('a','COMMIT');
     BEGIN
         PERFORM FROM dblink_get_result('b') AS b(resultado text);
-        RAISE EXCEPTION 'La captura ignoró el cierre';
+        RAISE EXCEPTION 'La captura ignoró la suspensión';
     EXCEPTION WHEN SQLSTATE 'PP003' THEN NULL;
     END;
     PERFORM FROM dblink_get_result('b') AS b(resultado text);

@@ -29,7 +29,7 @@ public sealed class Versiones(BaseInstitucional db) : IVersiones
         db.EjecutarAsync(tenant, async (c, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand("""
-                SELECT p.ejercicio_id,p.revision,p.estado,v.version_id,s.revision,s.estado,s.publicada_vigente,
+                SELECT p.ejercicio_id,p.revision,pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp()),v.version_id,s.revision,s.estado,s.publicada_vigente,
                     v.creada,v.corte,v.criterios,e.moneda,v.total::text,v.recuperada_de,v.operacion,v.sujeto,v.motivo
                 FROM pacc.periodo p JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
                 LEFT JOIN pacc.version_plan v USING (tenant_id,ejercicio_id,periodo_id)

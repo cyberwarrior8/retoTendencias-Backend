@@ -19,8 +19,10 @@ public sealed class Seguimiento(BaseInstitucional db) : ISeguimiento
                     r.moneda,coalesce((SELECT sum(l.importe_anual) FROM pacc.linea_requerimiento l
                         WHERE (l.tenant_id,l.ejercicio_id,l.requerimiento_id,l.revision)
                             =(r.tenant_id,r.ejercicio_id,r.requerimiento_id,r.revision)),0),
-                    r.numero_lineas,r.instante
+                    r.numero_lineas,r.instante,
+                    pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp())
                 FROM pacc.requerimiento_actual r
+                JOIN pacc.periodo p USING (tenant_id,ejercicio_id,periodo_id)
                 WHERE r.tenant_id=$1 AND r.departamento_id=$2 AND ($3 IS NULL OR r.periodo_id=$3)
                   AND r.estado IN ('observado','corregido','rechazado') AND pacc.sujeto_unico(r.tenant_id,$4)
                 ORDER BY r.instante DESC,r.requerimiento_id
@@ -34,7 +36,7 @@ public sealed class Seguimiento(BaseInstitucional db) : ISeguimiento
             while (await row.ReadAsync(token))
                 items.Add(new(row.GetString(0), row.GetInt64(1), row.GetString(2), row.GetInt64(3), row.GetInt64(4),
                     row.GetInt16(5), row.GetString(6), row.GetDecimal(7).ToString("F2", CultureInfo.InvariantCulture),
-                    row.GetInt32(8), row.GetFieldValue<DateTimeOffset>(9)));
+                    row.GetInt32(8), row.GetFieldValue<DateTimeOffset>(9), row.GetString(10)));
             return items.ToArray();
         }, ct);
 

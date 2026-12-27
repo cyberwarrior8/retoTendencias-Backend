@@ -13,4 +13,4 @@ public sealed record NuevoPeriodo(long EjercicioId, [property: JsonRequired] Dat
     [property: JsonRequired] DateOnly Hasta);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CambioPeriodo(string Accion, long RevisionEsperada);
+public sealed record CambioPeriodo(string Accion, long RevisionEsperada, string Motivo);

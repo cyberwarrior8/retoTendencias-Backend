@@ -117,7 +117,7 @@ class Versiones(EscenarioPublicacion):
         self.assertEqual((status, conflict, error["code"]), (200, 409, "REVISION_OBSOLETA"))
         self.assertEqual((fourth["recuperadaDe"], fourth["duplicados"]), (v3, first["duplicados"]))
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria WHERE accion='Recuperar'"), "2")
-        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "suspender", "revisionEsperada": 1})
+        self.request(ADMIN, 200, self.periodo + "/estado", "PUT", {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         pending = operation(data, versionActualId=fourth["versionId"], revisionPeriodo=2)
         self.assertEqual(self.request(ADMIN, 409, source, "POST", pending)["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.request(ADMIN, 200, source, "POST", data), saved)

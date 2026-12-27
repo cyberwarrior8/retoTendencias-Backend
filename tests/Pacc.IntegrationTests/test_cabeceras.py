@@ -244,12 +244,12 @@ class Cabeceras(EscenarioBorrador):
                 RETURN NEW;
             END $$;
             CREATE TRIGGER esperar_captura AFTER UPDATE ON pacc.periodo
-                FOR EACH ROW WHEN (NEW.estado='cerrado')
+                FOR EACH ROW WHEN (NEW.estado='suspendido')
                 EXECUTE FUNCTION pacc.esperar_captura_ensayo();
         """)
         with ThreadPoolExecutor(1) as executor:
             cierre = executor.submit(self.request, ADMIN, 200, f"/api/v1/periodos/{pid}/estado",
-                                     "PUT", {"accion": "cerrar", "revisionEsperada": 1})
+                                     "PUT", {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
             limite = time.monotonic() + 5
             while db.sql("""SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
                             AND classid=1401 AND objid=301 AND objsubid=2 AND granted)""") != "t":
@@ -259,7 +259,7 @@ class Cabeceras(EscenarioBorrador):
                     self.fail("No se observó el bloqueo del periodo")
                 time.sleep(0.05)
             error = self.request(A, 409, edit, "PUT", pending)
-            self.assertEqual(cierre.result()["estado"], "cerrado")
+            self.assertEqual(cierre.result()["estado"], "suspendido")
             self.assertEqual(error["code"], "PERIODO_NO_DISPONIBLE")
         db.sql("""DROP TRIGGER esperar_captura ON pacc.periodo;
                   DROP FUNCTION pacc.esperar_captura_ensayo();""")
