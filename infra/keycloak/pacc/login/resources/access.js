@@ -1,6 +1,29 @@
 "use strict";
 
-// Cargar el script antes del formulario y enlazar los campos cuando el documento esté completo.
+// El navegador puede pintar el formulario antes de DOMContentLoaded si el HTML llega por partes.
+const query = new URLSearchParams(location.search);
+const key = "pacc.login";
+const system = window.matchMedia("(prefers-color-scheme: dark)");
+const requested = query.get("pacc_tema");
+const theme = requested === "dark" || requested === "system" ? requested : "light";
+
+function paintTheme(value) {
+  const dark = value === "dark" || (value === "system" && system.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
+function initialTheme() {
+  if (query.has("pacc_entrada")) return theme;
+  if (!location.pathname.includes("/login-actions/")) return "light";
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+    if (saved?.expires > Date.now() && (saved.restart || saved.tab === query.get("tab_id")))
+      return saved.context?.theme;
+  } catch { /* El acceso gestiona por separado la disponibilidad del almacenamiento. */ }
+  return "light";
+}
+paintTheme(initialTheme());
+
 document.addEventListener("DOMContentLoaded", () => {
   const byId = id => document.getElementById(id);
   const main = document.querySelector("main");
@@ -16,9 +39,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Solo se conserva el contexto de navegación. Las credenciales permanecen en el formulario.
   function portalContext() {
     if (main.dataset.portal !== "pacc") return null;
-    const query = new URLSearchParams(location.search);
     const tab = new URL(form.action).searchParams.get("tab_id");
-    const key = "pacc.login";
     const remember = context => {
       sessionStorage.setItem(key, JSON.stringify({ tab, context, expires: Date.now() + 1800000 }));
     };
@@ -29,8 +50,6 @@ document.addEventListener("DOMContentLoaded", () => {
           callback.pathname !== "/callback" || !["http:", "https:"].includes(callback.protocol))
         throw new Error("Entrada inválida");
       const route = query.get("pacc_destino") || "";
-      const requested = query.get("pacc_tema");
-      const theme = requested === "dark" || requested === "system" ? requested : "light";
       const context = { entry, theme, origin: callback.origin, route: /^#[a-z0-9-]+$/.test(route) ? route : "" };
       if (tab) remember(context);
       return context;
@@ -52,15 +71,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (context) byId("restart")?.addEventListener("click", () => {
     // El reinicio explícito de Keycloak puede cambiar tab_id.
-    sessionStorage.setItem("pacc.login", JSON.stringify({ restart: true, context, expires: Date.now() + 30000 }));
+    sessionStorage.setItem(key, JSON.stringify({ restart: true, context, expires: Date.now() + 30000 }));
   });
-  const system = window.matchMedia("(prefers-color-scheme: dark)");
-  function applyTheme() {
-    const dark = context?.theme === "dark" || (context?.theme === "system" && system.matches);
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-  }
-  applyTheme();
-  if (context?.theme === "system") system.addEventListener("change", applyTheme);
+  paintTheme(context?.theme);
+  if (context?.theme === "system") system.addEventListener("change", () => paintTheme(context.theme));
 
   const platform = context?.entry === "plataforma";
   const institutional = !!context && !platform;
