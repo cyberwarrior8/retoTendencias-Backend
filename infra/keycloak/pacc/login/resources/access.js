@@ -28,7 +28,9 @@
           callback.pathname !== "/callback" || !["http:", "https:"].includes(callback.protocol))
         throw new Error("Entrada inválida");
       const route = query.get("pacc_destino") || "";
-      const context = { entry, origin: callback.origin, route: /^#[a-z0-9-]+$/.test(route) ? route : "" };
+      const requested = query.get("pacc_tema");
+      const theme = requested === "dark" || requested === "system" ? requested : "light";
+      const context = { entry, theme, origin: callback.origin, route: /^#[a-z0-9-]+$/.test(route) ? route : "" };
       if (tab) remember(context);
       return context;
     }
@@ -51,6 +53,14 @@
     // El reinicio explícito de Keycloak puede cambiar tab_id.
     sessionStorage.setItem("pacc.login", JSON.stringify({ restart: true, context, expires: Date.now() + 30000 }));
   });
+  const system = window.matchMedia("(prefers-color-scheme: dark)");
+  function applyTheme() {
+    const dark = context?.theme === "dark" || (context?.theme === "system" && system.matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }
+  applyTheme();
+  if (context?.theme === "system") system.addEventListener("change", applyTheme);
+
   const platform = context?.entry === "plataforma";
   const institutional = !!context && !platform;
   if (!institutional) byId("company").remove();
