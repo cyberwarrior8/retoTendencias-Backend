@@ -14,7 +14,7 @@ internal static class UsuarioEndpoints
             servicio.ListarAsync(http.Sesion(), ct)).RequireAuthorization()
             .WithTags("Usuarios").WithName("ListarRoles").Respuestas();
         var grupo = app.MapGroup(Ruta).RequireAuthorization().WithTags("Usuarios");
-        grupo.MapPut("/{id:long}/acceso-inicial", (long id, AsignacionRol datos, HttpContext http,
+        grupo.MapPut("/{id:long}/acceso-inicial", (long id, EdicionAccesoInicial datos, HttpContext http,
             AdministrarRoles servicio, CancellationToken ct) =>
             servicio.EditarAccesoInicialAsync(http.Sesion(), id, datos, ct))
             .WithName("EditarAccesoInicial")

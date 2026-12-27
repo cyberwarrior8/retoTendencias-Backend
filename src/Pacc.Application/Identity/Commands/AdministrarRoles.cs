@@ -20,12 +20,16 @@ public sealed class AdministrarRoles(IRoles roles)
         return roles.AsignarAsync(actor, id, asignacion, ct);
     }
 
-    public Task<Usuario> EditarAccesoInicialAsync(SesionAutorizada actor, long id, AsignacionRol asignacion, CancellationToken ct)
+    public Task<Usuario> EditarAccesoInicialAsync(SesionAutorizada actor, long id, EdicionAccesoInicial datos, CancellationToken ct)
     {
         ExigirDelegacion(actor);
         actor.Exigir("usuarios.administrar", actor.TenantId, null);
+        var asignacion = new AsignacionRol(datos.Rol, datos.Permisos, datos.RevisionEsperada);
         ValidarAsignacion(asignacion);
-        return roles.EditarAccesoInicialAsync(actor, id, asignacion, ct);
+        if (datos.Rol == "sin_rol" ? datos.AmbitoEsperado is not null
+            : datos.AmbitoEsperado is not ("departamento" or "institucion"))
+            throw new FalloOperacion(422, campo: "rol", detalle: "Revise el alcance del rol seleccionado.");
+        return roles.EditarAccesoInicialAsync(actor, id, asignacion, datos.AmbitoEsperado, ct);
     }
 
     private static void ValidarAsignacion(AsignacionRol asignacion)

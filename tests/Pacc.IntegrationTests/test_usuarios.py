@@ -172,14 +172,15 @@ class Usuarios(unittest.TestCase):
         self.request(USERS, 409, payload, "POST")
         resource = USERS + "/" + str(invited["id"])
         # Una invitación anterior sin selección admite asignación y retirada con el enlace original.
-        access = {"rol": "consultor", "permisos": ["usuarios.consultar"], "revisionEsperada": invited["revision"]}
+        access = {"rol": "consultor", "permisos": ["usuarios.consultar"], "revisionEsperada": invited["revision"],
+                  "ambitoEsperado": "departamento"}
         saved = self.request(resource + "/acceso-inicial", 200, access, "PUT", offline=True)
         self.assertEqual((saved["estado"], saved["rol"], saved["permisos"], saved["accesoInicial"]["rol"]),
                          ("invitado", "sin_rol", [], "consultor"))
         self.request(resource + "/acceso-inicial", 409, access, "PUT")
         self.request(USERS + "/" + other + "/acceso-inicial", 404, access, "PUT")
         cleared = self.request(resource + "/acceso-inicial", 200, {
-            "rol": "sin_rol", "permisos": [], "revisionEsperada": saved["revision"]}, "PUT")
+            "rol": "sin_rol", "permisos": [], "revisionEsperada": saved["revision"], "ambitoEsperado": None}, "PUT")
         self.assertNotIn("accesoInicial", cleared)
         self.assertEqual(cleared["resultado"], "ACCESO_RETIRADO")
         self.assertEqual(read(mailbox + "/api/v1/messages")["total"], 1)
@@ -310,19 +311,24 @@ class Usuarios(unittest.TestCase):
         self.assertEqual((pending["estado"], pending["pendiente"], pending["accesoInicial"]),
                          ("invitado", "invitar", access))
         path = USERS + "/" + str(pending["id"])
-        self.request(path + "/acceso-inicial", 409, access | {"revisionEsperada": pending["revision"]}, "PUT")
+        self.request(path + "/acceso-inicial", 409, access | {"ambitoEsperado": "departamento", "revisionEsperada": pending["revision"]}, "PUT")
         for action in ("reintentar", "invitar"):
             pending = self.request(path + "/acciones", 200, {
                 "accion": action, "revisionEsperada": pending["revision"]}, "POST")
             self.assertEqual((pending["rol"], pending["permisos"], pending["accesoInicial"]), ("sin_rol", [], access))
         route = path + "/acceso-inicial"
-        revision = {"revisionEsperada": pending["revision"]}
+        revision = {"revisionEsperada": pending["revision"], "ambitoEsperado": "departamento"}
         for role, actions in [("planificador", ["requerimientos.editar"]), ("director", ["usuarios.consultar"] * 2),
                               ("administrador", ["usuarios.administrar"]), ("consultor", []),
                               ("sin_rol", ["usuarios.consultar"])]:
             self.request(route, 422, revision | {"rol": role, "permisos": actions}, "PUT")
         self.assertEqual(self.request(path), pending)
         revised = {"rol": "director", "permisos": ["usuarios.consultar", "requerimientos.consultar"]}
+        self.request(route, 422, revised | {"revisionEsperada": pending["revision"]}, "PUT")
+        db.sql("UPDATE pacc.rol_delegable SET ambito='institucion' WHERE rol='director'")
+        self.request(route, 409, revision | revised, "PUT")
+        self.assertEqual(self.request(path), pending)
+        db.sql("UPDATE pacc.rol_delegable SET ambito='departamento' WHERE rol='director'")
         pending = self.request(route, 200, revision | revised, "PUT", offline=True)
         self.assertEqual((pending["rol"], pending["permisos"], pending["accesoInicial"]), ("sin_rol", [], revised))
         self.assertEqual(pending["revision"], revision["revisionEsperada"] + 1)
@@ -341,7 +347,7 @@ class Usuarios(unittest.TestCase):
         self.assertEqual(active["revision"], pending["revision"] + 1)
         self.assertNotIn("accesoInicial", active)
         for row in (pending, active):
-            self.request(route, 409, access | {"revisionEsperada": row["revision"]}, "PUT")
+            self.request(route, 409, access | {"ambitoEsperado": "departamento", "revisionEsperada": row["revision"]}, "PUT")
         self.assertEqual(self.request(path), active)
         self.request(path, user="invitado")
         events = db.sql("SELECT accion FROM pacc.evento_auditoria WHERE tenant_id=101 AND entidad='permisos' "
@@ -353,7 +359,7 @@ class Usuarios(unittest.TestCase):
         self.assertEqual((closed["estado"], closed["rol"], closed["permisos"]), ("desactivado", "sin_rol", []))
         self.assertNotIn("accesoInicial", closed)
         self.request(USERS + "/" + str(closed["id"]) + "/acceso-inicial", 409,
-                     access | {"revisionEsperada": closed["revision"]}, "PUT")
+                     access | {"ambitoEsperado": "departamento", "revisionEsperada": closed["revision"]}, "PUT")
 
 
 if __name__ == "__main__":
