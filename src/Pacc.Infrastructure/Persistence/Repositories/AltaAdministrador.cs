@@ -30,11 +30,20 @@ public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson direc
             var nombre = previo.Nombre ?? solicitud.Nombre!;
             var correo = previo.Correo ?? solicitud.Correo!;
             var cuenta = new CuentaTemporal(emisor, previo.Cuenta, correo, previo.Sujeto);
-            var respuesta = revision == 0
-                ? await proveedor.ReservarAsync(cuenta, token)
-                : await enviar(cuenta, token);
-            if (!respuesta.Confirmado || respuesta.Sujeto is null)
-                throw new FalloOperacion(respuesta.Codigo == "IDP_CUENTA_INCOMPATIBLE" ? 409 : 503, respuesta.Codigo);
+            var sujeto = previo.Sujeto;
+            if (revision == 0)
+            {
+                var reserva = await proveedor.ReservarAsync(cuenta, token);
+                if (!reserva.Confirmado || reserva.Sujeto is null)
+                    throw new FalloOperacion(reserva.Codigo == "IDP_CUENTA_INCOMPATIBLE" ? 409 : 503, reserva.Codigo);
+                sujeto = reserva.Sujeto;
+            }
+            else
+            {
+                var actual = await proveedor.ComprobarCambioAsync(emisor, sujeto!, token);
+                if (actual.Codigo != "CAMBIO_REQUERIDO")
+                    throw new FalloOperacion(actual.Confirmado ? 409 : 503, "REVISAR_ACTIVACION");
+            }
             await using var cmd = new NpgsqlCommand("SELECT pacc.confirmar_administrador($1,$2,$3,$4,$5,$6,$7)", c, tx);
             cmd.Parameters.AddWithValue(id);
             cmd.Parameters.AddWithValue(revision);
@@ -42,7 +51,7 @@ public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson direc
             cmd.Parameters.AddWithValue(nombre);
             cmd.Parameters.AddWithValue(correo);
             cmd.Parameters.AddWithValue(emisor);
-            cmd.Parameters.AddWithValue(respuesta.Sujeto);
+            cmd.Parameters.AddWithValue(sujeto!);
             try
             {
                 await cmd.ExecuteNonQueryAsync(token);
@@ -53,19 +62,21 @@ public sealed class AltaAdministrador(BaseInstitucional db, MembresiasJson direc
                 throw new FalloOperacion(409, "ADMINISTRADOR_EXISTENTE");
             }
         }, ct);
-        if (revision == 0)
+        // Tanto el alta como el restablecimiento requieren una autorización ya
+        // auditada. Solo la revisión vigente puede pedir una clave al proveedor.
+        return await db.RegistroAsync(actor, async (c, tx, token) =>
         {
-            // No habilitar credenciales hasta que la vinculación y la auditoría estén confirmadas.
-            await db.RegistroAsync(actor, async (c, tx, token) =>
-            {
-                var registro = await Iniciar(c, tx, id, estado.Revision, false, token);
-                var respuesta = await enviar(new(emisor, registro.Cuenta!, registro.Correo!, registro.Sujeto), token);
-                if (!respuesta.Confirmado)
-                    throw new FalloOperacion(503, respuesta.Codigo);
-                return estado;
-            }, ct);
-        }
-        return estado;
+            var registro = await Iniciar(c, tx, id, estado.Revision, false, token);
+            var respuesta = await enviar(new(emisor, registro.Cuenta!, registro.Correo!, registro.Sujeto), token);
+            if (!respuesta.Confirmado)
+                throw new FalloOperacion(respuesta.Codigo == "IDP_CUENTA_INCOMPATIBLE" ? 409 : 503, respuesta.Codigo);
+            await using var cmd = new NpgsqlCommand("SELECT pacc.registrar_emision_administrador($1,$2,$3)", c, tx);
+            cmd.Parameters.AddWithValue(id);
+            cmd.Parameters.AddWithValue(estado.Revision);
+            cmd.Parameters.AddWithValue(actor.Sujeto);
+            await cmd.ExecuteNonQueryAsync(token);
+            return estado;
+        }, ct);
     }
 
     private async Task<Registro> Iniciar(NpgsqlConnection c, NpgsqlTransaction tx, long id, long revision, bool reservar,

@@ -71,8 +71,18 @@ BEGIN
         WHERE a.tenant_id=id AND NOT a.activo AND a.revision=esperada AND
             (esperada=0 OR (a.correo=direccion AND a.emisor=iss AND a.sujeto=sub AND a.nombre=persona));
     IF NOT FOUND THEN RAISE EXCEPTION 'Revise el administrador actual' USING ERRCODE='PI001'; END IF;
-    PERFORM pacc.auditar(id,operador,CASE WHEN esperada=0 THEN 'alta' ELSE 'restablecimiento' END,
+    PERFORM pacc.auditar(id,operador,CASE WHEN esperada=0 THEN 'alta' ELSE 'restablecimiento_solicitado' END,
         'administrador_inicial',id::text,esperada+1,NULL,jsonb_build_object('estado','pendiente'));
+END $$;
+
+CREATE FUNCTION pacc.registrar_emision_administrador(id bigint,esperada bigint,operador text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF current_setting('pacc.tenant_id',true) IS DISTINCT FROM '0' OR NOT EXISTS (
+        SELECT FROM pacc.administrador_inicial a WHERE a.tenant_id=id AND a.revision=esperada AND NOT a.activo
+    ) THEN RAISE insufficient_privilege; END IF;
+    PERFORM pacc.auditar(id,operador,'clave_emitida','administrador_inicial',id::text,esperada,
+        NULL,jsonb_build_object('estado','pendiente'));
 END $$;
 
 CREATE FUNCTION pacc.institucion_administrador(iss text,sub text) RETURNS bigint
@@ -103,9 +113,11 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION pacc.estado_administradores(),pacc.iniciar_administrador(bigint,bigint,boolean),
     pacc.confirmar_administrador(bigint,bigint,text,text,text,text,text),
+    pacc.registrar_emision_administrador(bigint,bigint,text),
     pacc.institucion_administrador(text,text),pacc.administrador_activo(bigint,text,text),
     pacc.activar_administrador(bigint,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION pacc.estado_administradores(),pacc.iniciar_administrador(bigint,bigint,boolean),
     pacc.confirmar_administrador(bigint,bigint,text,text,text,text,text),
+    pacc.registrar_emision_administrador(bigint,bigint,text),
     pacc.institucion_administrador(text,text),pacc.administrador_activo(bigint,text,text),
     pacc.activar_administrador(bigint,text,text) TO pacc_app;
