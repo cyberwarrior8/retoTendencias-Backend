@@ -29,13 +29,21 @@ class Auditoria(EscenarioAprobacion):
         period = self.request(ADMIN, 201, periods, "POST", {
             "ejercicioId": 12003, "desde": "9000-01-01", "hasta": "9000-12-31"})
         key = str(period["periodoId"])
+        [created] = [e for e in self.request(OTRO, 200, AUDIT)["eventos"]
+                     if e["entidad"] == "periodo" and e["clave"] == key]
+        self.assertEqual((created["accion"], created["posterior"]["valores"]["estado"]), ("crear", "programado"))
+        today = db.sql("SELECT (clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date")
+        one = self.request(ADMIN, 201, periods, "POST", {
+            "ejercicioId": self.draft["ejercicioId"], "desde": today, "hasta": today})
+        key = str(one["periodoId"])
         self.request(ADMIN, 200, periods + "/" + key + "/estado", "PUT",
-                     {"accion": "abrir", "revisionEsperada": 1})
-        opened, created = [e for e in self.request(OTRO, 200, AUDIT)["eventos"]
-                           if e["entidad"] == "periodo" and e["clave"] == key]
-        self.assertEqual((created["accion"], created["posterior"]["valores"]["estado"]), ("crear", "creado"))
-        self.assertEqual((opened["accion"], opened["anterior"]["valores"]["estado"],
-                          opened["posterior"]["valores"]["estado"]), ("abrir", "creado", "abierto"))
+                     {"accion": "suspender", "revisionEsperada": 1, "motivo": "Revisión reservada"})
+        suspended, created = [e for e in self.request(OTRO, 200, AUDIT)["eventos"]
+                              if e["entidad"] == "periodo" and e["clave"] == key]
+        self.assertEqual((created["accion"], created["posterior"]["valores"]["estado"]), ("crear", "abierto"))
+        self.assertEqual((suspended["accion"], suspended["anterior"]["valores"]["estado"],
+                          suspended["posterior"]["valores"]["estado"]), ("suspender", "abierto", "suspendido"))
+        self.assertNotIn("Revisión reservada", json.dumps(suspended, ensure_ascii=False))
         # El error se provoca en la misma transacción que el cambio de estado.
         route = self.enviar()
         path = route + "/acciones"

@@ -21,7 +21,7 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
                 WITH abiertos AS MATERIALIZED (
                     SELECT periodo_id,ejercicio_id,e.anio,e.moneda,desde,hasta
                     FROM pacc.periodo p JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
-                    WHERE p.tenant_id=$1 AND p.estado='abierto' AND pacc.en_plazo(desde,hasta,statement_timestamp())
+                    WHERE p.tenant_id=$1 AND pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp())='abierto'
                 ), departamento AS (
                     SELECT nodo_id AS departamento_id,codigo,nombre FROM pacc.organizacion
                     WHERE tenant_id=$1 AND nodo_id=$2 AND tipo='departamento' AND activa

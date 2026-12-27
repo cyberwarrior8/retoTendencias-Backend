@@ -107,7 +107,7 @@ class Resoluciones(EscenarioAprobacion):
         self.reservation(db)
         before = balances(db)
         self.request(ADMIN, 200, "/api/v1/periodos/" + str(self.draft["periodoId"]) + "/estado", "PUT",
-                     {"accion": "cerrar", "revisionEsperada": 1})
+                     {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         self.assertEqual(self.request(A, 409, closed + "/acciones", "POST",
                                       decide("Corregir", 4, "Conforme"))["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.request(A, 200, closed)["revision"], 4)

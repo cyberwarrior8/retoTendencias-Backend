@@ -13,7 +13,7 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
         db.EjecutarAsync(tenant, async (c, tx, token) =>
         {
             await using var cmd = new NpgsqlCommand("""
-                SELECT p.ejercicio_id,p.revision,p.estado,e.moneda,r.requerimiento_id,r.departamento_id,
+                SELECT p.ejercicio_id,p.revision,pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp()),e.moneda,r.requerimiento_id,r.departamento_id,
                     h.revision,h.estado,h.numero_lineas,
                     CASE WHEN h.estado='aprobado_presupuesto' THEN (
                         SELECT sum(l.importe_anual)::text FROM pacc.linea_requerimiento l

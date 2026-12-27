@@ -14,6 +14,9 @@ public sealed class AdministrarPeriodos(IPeriodos repo)
         return administra;
     }
 
+    public Task<int> MilisegundosHastaMedianocheAsync(SesionAutorizada actor, CancellationToken ct) =>
+        actor.TenantId > 0 ? repo.MilisegundosHastaMedianocheAsync(actor.TenantId, ct) : throw new FalloOperacion(403);
+
     public Task<EjercicioFiscal[]> EjerciciosAsync(SesionAutorizada actor, CancellationToken ct)
     {
         Lectura(actor);
@@ -42,8 +45,10 @@ public sealed class AdministrarPeriodos(IPeriodos repo)
         actor.Exigir("periodos.administrar", actor.TenantId, null);
         if (cambio.RevisionEsperada <= 0)
             throw new FalloOperacion(422, campo: "revisionEsperada", detalle: "Consulte la revisión vigente.");
-        if (cambio.Accion is not ("abrir" or "cerrar" or "suspender" or "reabrir"))
+        if (cambio.Accion is not ("suspender" or "reanudar"))
             throw new FalloOperacion(422, campo: "accion", detalle: "Seleccione una acción válida.");
-        return repo.CambiarAsync(actor.TenantId, actor.Sujeto, id, cambio, ct);
+        if (string.IsNullOrWhiteSpace(cambio.Motivo) || cambio.Motivo.Length > 500)
+            throw new FalloOperacion(422, campo: "motivo", detalle: "Indique el motivo en un máximo de 500 caracteres.");
+        return repo.CambiarAsync(actor.TenantId, actor.Sujeto, id, cambio with { Motivo = cambio.Motivo.Trim() }, ct);
     }
 }

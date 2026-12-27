@@ -9,6 +9,17 @@ namespace Pacc.Infrastructure.Persistence.Repositories;
 
 public sealed class Periodos(BaseInstitucional db) : IPeriodos
 {
+    public Task<int> MilisegundosHastaMedianocheAsync(long tenant, CancellationToken ct) =>
+        db.EjecutarAsync(tenant, async (c, tx, token) =>
+        {
+            await using var cmd = new NpgsqlCommand("""
+                SELECT ceil(extract(epoch FROM (
+                    ((statement_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date + 1)::timestamp
+                    AT TIME ZONE 'America/Santo_Domingo' - statement_timestamp())) * 1000)::int
+                """, c, tx);
+            return (int)(await cmd.ExecuteScalarAsync(token))!;
+        }, ct);
+
     public Task<EjercicioFiscal[]> EjerciciosAsync(long tenant, CancellationToken ct) =>
         db.EjecutarAsync(tenant, async (c, tx, token) =>
         {
@@ -36,9 +47,10 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
                 throw new FalloOperacion(404);
         }
         await using var cmd = new NpgsqlCommand("""
-            SELECT p.periodo_id,p.tenant_id,p.ejercicio_id,e.anio,e.moneda,p.desde,p.hasta,p.estado,p.revision,
-                   pacc.en_plazo(p.desde,p.hasta,statement_timestamp()),pacc.acciones_periodo(p.estado)
+            SELECT p.periodo_id,p.tenant_id,p.ejercicio_id,e.anio,e.moneda,p.desde,p.hasta,efectivo,p.revision,
+                   pacc.en_plazo(p.desde,p.hasta,statement_timestamp()),pacc.acciones_periodo(efectivo)
             FROM pacc.periodo p JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
+            CROSS JOIN LATERAL (SELECT pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp()) AS efectivo) estado
             WHERE ($1 IS NULL OR p.ejercicio_id=$1) AND ($2 IS NULL OR p.periodo_id=$2)
             ORDER BY e.anio DESC,p.desde,p.periodo_id
             """, c, tx);
@@ -53,7 +65,7 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
             resultado.Add(new Periodo(rows.GetInt64(0), rows.GetInt64(1), rows.GetInt64(2), rows.GetInt16(3),
                 rows.GetString(4), rows.GetFieldValue<DateOnly>(5), rows.GetFieldValue<DateOnly>(6),
                 "America/Santo_Domingo", estado, rows.GetInt64(8), enPlazo, enPlazo && estado == "abierto",
-                administra ? rows.GetFieldValue<string[]>(10) : []));
+                administra && enPlazo ? rows.GetFieldValue<string[]>(10) : []));
         }
         return resultado.ToArray();
     }
@@ -68,7 +80,7 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
         CambioPeriodo? cambio, CancellationToken ct) => db.EjecutarAsync(tenant, async (c, tx, token) =>
     {
         await using var cmd = new NpgsqlCommand(
-            "SELECT pacc.gestionar_periodo($1,$2,$3,$4,$5,$6,$7::date,$8::date)", c, tx);
+            "SELECT pacc.gestionar_periodo($1,$2,$3,$4,$5,$6,$7::date,$8::date,$9)", c, tx);
         cmd.Parameters.AddWithValue(tenant);
         cmd.Parameters.AddWithValue(sujeto);
         cmd.Parameters.AddWithValue(cambio?.Accion ?? "crear");
@@ -80,6 +92,7 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
             (object?)nuevo?.Desde.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Text,
             (object?)nuevo?.Hasta.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)cambio?.Motivo ?? DBNull.Value);
         try
         {
             var guardado = (long)(await cmd.ExecuteScalarAsync(token))!;

@@ -144,7 +144,7 @@ class Importaciones(EscenarioBorrador):
         self.request(ADMIN, 200, ITEMS + "/PAPEL", "PUT", deactivated)
         self.assertEqual(self.upload(422, revision=4)["errores"][0]["codigo"], "INSUMO_INACTIVO")
         self.request(ADMIN, 200, f"/api/v1/periodos/{draft['periodoId']}/estado", "PUT",
-                     {"accion": "cerrar", "revisionEsperada": 1})
+                     {"accion": "suspender", "motivo": "Revisión institucional", "revisionEsperada": 1})
         self.assertEqual(self.upload(409, revision=4)["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.upload(**query, preview=preview), result)
         self.assertEqual(self.upload(**query), result)

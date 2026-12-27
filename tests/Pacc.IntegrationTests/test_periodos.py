@@ -59,10 +59,19 @@ class Periodos(unittest.TestCase):
     def check_flow(self, db):
         admin, a, b = "admin-a", "planificador-a", "planificador-b"
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
-        bajar = (migraciones / "014_periodos.down.sql").read_text(encoding="utf8")
-        subir = (migraciones / "014_periodos.sql").read_text(encoding="utf8")
-        if db.sql("SELECT to_regclass('pacc.requerimiento') IS NULL") == "t":
-            db.sql(f"BEGIN;\n{bajar}\n{subir}\nCOMMIT;")
+        bajar = (migraciones / "048_calendario.down.sql").read_text(encoding="utf8")
+        subir = (migraciones / "048_calendario.sql").read_text(encoding="utf8")
+        db.sql(f"BEGIN;\n{bajar}\n{subir}\nCOMMIT;")
+        self.assertEqual(db.sql("""SET TIME ZONE 'Asia/Tokyo';
+            SELECT pacc.estado_periodo('creado','2026-01-01','2026-12-31','2026-01-01T03:59:59Z'),
+                   pacc.estado_periodo('creado','2026-01-01','2026-12-31','2026-01-01T04:00:00Z'),
+                   pacc.estado_periodo('abierto','2026-01-01','2026-12-31','2027-01-01T03:59:59.999Z'),
+                   pacc.estado_periodo('abierto','2026-01-01','2026-12-31','2027-01-01T04:00:00Z'),
+                   pacc.estado_periodo('suspendido','2026-01-01','2026-12-31','2026-05-01T12:00:00Z'),
+                   pacc.estado_periodo('cerrado','2026-01-01','2026-12-31','2026-05-01T12:00:00Z')
+            """), "programado|abierto|abierto|cerrado|suspendido|cerrado")
+        self.assertTrue(0 < self.request(admin, 200, ROUTE + "/reloj") <= 86400000)
+        self.request("plataforma", 403, ROUTE + "/reloj")
         anio = int(db.sql("SELECT extract(year FROM clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')"))
         ejercicio = 1001
         if anio != 2026:
@@ -86,9 +95,9 @@ class Periodos(unittest.TestCase):
                                ({"desde": f"{anio+1}-02-01", "hasta": f"{anio+1}-12-31"}, 422)]:
             self.request(admin, status, ROUTE, "POST", nuevo | cambio)
         created = self.request(admin, 201, ROUTE, "POST", nuevo)
-        self.assertEqual((created["estado"], created["acciones"], created["tenantId"]), ("creado", ["abrir"], 101))
+        self.assertEqual((created["estado"], created["acciones"], created["tenantId"]), ("abierto", ["suspender"], 101))
         self.assertEqual(created["zonaHoraria"], "America/Santo_Domingo")
-        self.assertFalse(created["admiteCaptura"])
+        self.assertTrue(created["admiteCaptura"])
         self.assertEqual(self.request(admin, 409, ROUTE, "POST", nuevo)["code"], "PERIODO_EXISTENTE")
         self.assertEqual(self.request(admin, 200, ROUTE + f"?ejercicioId={ejercicio}"), [created])
         pid = created["periodoId"]
@@ -96,9 +105,9 @@ class Periodos(unittest.TestCase):
         self.request(b, 404, url)
         self.assertEqual(self.request(b, 200), [])
 
-        def change(accion, revision, status=200, actor=admin):
+        def change(accion, revision, status=200, actor=admin, reason="Revisión institucional"):
             return self.request(actor, status, url + "/estado", "PUT",
-                                {"accion": accion, "revisionEsperada": revision})
+                                {"accion": accion, "revisionEsperada": revision, "motivo": reason})
 
         def guardar(permitido):
             # Ensayo transaccional de captura previo a la tabla de requerimientos de DB-04-01.
@@ -116,34 +125,38 @@ class Periodos(unittest.TestCase):
                 ROLLBACK;""", "pacc_app")
             self.assertEqual(resultado, "1" if permitido else "0")
 
-        guardar(False)
-        self.assertEqual(change("cerrar", 1, 409)["code"], "TRANSICION_NO_DISPONIBLE")
-        change("abrir", 1, 403, a)
-        self.assertEqual(self.request(admin, 200, url), created)
-        opened = change("abrir", 1)
-        self.assertEqual(opened["acciones"], ["suspender", "cerrar"])
-        self.assertTrue(opened["admiteCaptura"])
+        guardar(True)
+        for invalid in ("abrir", "cerrar", "reabrir"):
+            change(invalid, 1, 422)
+        for reason in ("  ", None, "x" * 501):
+            change("suspender", 1, 422, reason=reason)
+        change("suspender", 1, 403, a)
+        self.assertEqual(change("reanudar", 1, 409)["code"], "TRANSICION_NO_DISPONIBLE")
         self.assertEqual(self.request(a, 200, url)["acciones"], [])
-        guardar(True)
         db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT fallo CHECK (entidad<>'periodo') NOT VALID")
-        self.assertEqual(change("suspender", 2, 503)["code"], "AUDITORIA_NO_DISPONIBLE")
+        self.assertEqual(change("suspender", 1, 503)["code"], "AUDITORIA_NO_DISPONIBLE")
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT fallo")
-        self.assertEqual(self.request(admin, 200, url), opened)
-        self.assertEqual(change("suspender", 2)["estado"], "suspendido")
+        self.assertEqual(self.request(admin, 200, url), created)
+        suspended = change("suspender", 1)
+        self.assertEqual((suspended["estado"], suspended["acciones"]), ("suspendido", ["reanudar"]))
         guardar(False)
-        self.assertEqual(change("cerrar", 2, 409)["code"], "REVISION_OBSOLETA")
-        self.assertEqual(change("reabrir", 3)["estado"], "abierto")
-        self.assertEqual(change("cerrar", 4)["estado"], "cerrado")
-        guardar(False)
-        self.assertEqual(change("reabrir", 5)["revision"], 6)
+        self.assertEqual(change("reanudar", 1, 409)["code"], "REVISION_OBSOLETA")
+        self.assertEqual(change("reanudar", 2)["estado"], "abierto")
         guardar(True)
-        self.assertEqual(db.sql("""SELECT string_agg(accion,',' ORDER BY revision) FROM pacc.evento_auditoria
-                                  WHERE entidad='periodo' AND tenant_id=101 AND revision=(posterior->>'revision')::bigint
+        self.assertEqual(db.sql("""SELECT string_agg(accion,',' ORDER BY revision),
+                                  count(*) FILTER (WHERE posterior->>'motivo'='Revisión institucional')
+                                  FROM pacc.evento_auditoria WHERE entidad='periodo' AND tenant_id=101
+                                  AND revision=(posterior->>'revision')::bigint
                                   AND sujeto='00000000-0000-4000-8000-000000000301'"""),
-                         "crear,abrir,suspender,reabrir,cerrar,reabrir")
+                         "crear,suspender,reanudar|2")
         concurrencia = Path(__file__).with_name("be_02_01_concurrencia.sql")
         db.sql(concurrencia.read_text(encoding="utf8"), "postgres")
+        self.assertEqual(self.request(admin, 200, url)["estado"], "suspendido")
+        guardar(False)
+        # Un cierre anticipado anterior a la migración conserva su efecto.
+        db.sql(f"UPDATE pacc.periodo SET estado='cerrado' WHERE tenant_id=101 AND periodo_id={pid}")
         self.assertEqual(self.request(admin, 200, url)["estado"], "cerrado")
+        change("reanudar", 4, 409)
         guardar(False)
         db.sql("""INSERT INTO pacc.ejercicio(tenant_id,ejercicio_id,anio,moneda)
                   VALUES (101,12001,1,'DOP'), (101,12002,9999,'DOP')""")
@@ -152,11 +165,14 @@ class Periodos(unittest.TestCase):
             for field in ("desde", "hasta"):
                 self.request(admin, 400, ROUTE, "POST", {k: v for k, v in dates.items() if k != field})
             period = self.request(admin, 201, ROUTE, "POST", dates)
+            self.assertEqual(period["estado"], "cerrado" if year == "0001" else "programado")
+            self.assertEqual(period["acciones"], [])
+            self.assertFalse(period["admiteCaptura"])
             self.assertEqual({k: period[k] for k in dates}, dates)
             self.assertEqual(db.sql(f"SELECT isfinite(desde) AND isfinite(hasta) FROM pacc.periodo "
                                     f"WHERE tenant_id=101 AND ejercicio_id={eid}"), "t")
         with self.assertRaises(subprocess.CalledProcessError):
-            db.sql(f"BEGIN;\n{bajar}\nCOMMIT;")
+            db.sql("SELECT pacc.gestionar_periodo(101,'admin','abrir',1,1,NULL,NULL,NULL)", "pacc_app")
 
 
 if __name__ == "__main__":
