@@ -9,7 +9,7 @@ public sealed record DatosCabecera(long EjercicioId, int Anio, long PeriodoId, l
 
 public sealed record CabeceraBorrador(string RequerimientoId, long Revision, string Estado, long EjercicioId,
     int Anio, string Moneda, long PeriodoId, long DepartamentoId, long? ProyectoId, long? FuenteId,
-    long? AreaId, long? ResponsableId, int NumeroLineas, string MontoAnual);
+    long? AreaId, long? ResponsableId, int NumeroLineas, string MontoAnual, string EstadoPeriodo);
 
 public sealed record PeriodoCaptura(long PeriodoId, long EjercicioId, int Anio, string Moneda,
     DateOnly Desde, DateOnly Hasta);

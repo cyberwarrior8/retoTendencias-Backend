@@ -198,7 +198,11 @@ class Cabeceras(EscenarioBorrador):
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_error")
         self.assertEqual(self.request(A, 200, detail), confirmed)
         self.request(A, 404, ROUTE + "/operaciones/" + pending["referenciaOperacion"])
+        self.assertEqual((first["estadoPeriodo"], confirmed["estadoPeriodo"]), ("abierto", "abierto"))
         self.cerrar_durante_edicion(db, pid, edit, pending)
+        # El contenido de ambas revisiones se mantiene. La vigencia se calcula al leerlas.
+        first = first | {"estadoPeriodo": "suspendido"}
+        confirmed = confirmed | {"estadoPeriodo": "suspendido"}
         self.assertEqual(self.request(A, 200, OPTIONS)["periodos"], [])
         self.assertEqual(self.request(A, 409, edit, "PUT", pending)["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.request(A, 409, ROUTE, "POST", operation(draft))["code"], "PERIODO_NO_DISPONIBLE")
