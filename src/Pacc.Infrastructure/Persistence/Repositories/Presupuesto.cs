@@ -134,7 +134,12 @@ public sealed class Presupuesto(BaseInstitucional db) : IPresupuesto
         {
             await Moneda(conn, tx, ejercicio, token);
             await using var cmd = new NpgsqlCommand($"""
-                SELECT {Columnas} FROM pacc.techo t
+                SELECT {Columnas}, CASE WHEN $2 IS NULL THEN (
+                    SELECT nullif(sum(r.total),0) FROM pacc.reservas_sin_participacion r
+                    WHERE r.tenant_id=t.tenant_id AND r.ejercicio_id=t.ejercicio_id AND r.moneda=t.moneda AND
+                        ((t.nivel='DEPARTAMENTAL' AND r.departamento_id=t.departamento_id)
+                         OR (t.nivel='PROYECTO' AND t.fuente_id IS NULL AND t.proyecto_id=r.proyecto_id))
+                ) END FROM pacc.techo t
                 WHERE ejercicio_id=$1 AND ($2 IS NULL OR departamento_id IS NULL OR departamento_id=$2)
                     AND ($2 IS NULL OR t.proyecto_id IS NULL OR EXISTS (
                         SELECT FROM pacc.techo p WHERE p.tenant_id=t.tenant_id AND p.ejercicio_id=t.ejercicio_id
@@ -220,7 +225,7 @@ public sealed class Presupuesto(BaseInstitucional db) : IPresupuesto
         List<Techo> techos = [];
         while (await rows.ReadAsync(ct))
             techos.Add(new(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), Id(3), Id(4), Id(5),
-                Id(6), Id(7), Importe(8), Importe(9), rows.GetString(10)));
+                Id(6), Id(7), Importe(8), Importe(9), rows.GetString(10), rows.FieldCount > 11 ? Importe(11) : null));
         return techos.ToArray();
     }
 

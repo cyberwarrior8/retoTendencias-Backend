@@ -6,6 +6,7 @@ BEGIN
     END IF;
 END $$;
 
+DROP VIEW pacc.reservas_sin_participacion;
 DROP TRIGGER reparto ON pacc.techo;
 DROP TRIGGER verificar_saldo_inicial ON pacc.techo;
 ALTER TABLE pacc.techo DROP CONSTRAINT techo_ambito,
