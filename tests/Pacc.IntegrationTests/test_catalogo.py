@@ -77,10 +77,14 @@ class Catalogo(unittest.TestCase):
         self.request(manage, 400, data | {"tenantId": 202}, "PUT")
         self.request(manage, 422, data | {"tipo": "unspsc"}, "PUT")
         self.request(manage, 422, data | {"nombre": "  "}, "PUT")
+        self.request(manage, 400, {k: v for k, v in data.items() if k != "revisionEsperada"}, "PUT")
         for kind, code in (("unspsc", "10101010"), ("auxiliares", "A.10"), ("unidades", "UND")):
             change = data | {"tipo": kind, "codigo": code}
             self.assertEqual(self.request(manage, 200, change, "PUT")["revision"], 1)
             self.request(manage, 409, change, "PUT")
+        rename = data | {"revisionEsperada": 1, "nombre": "Cambio incompleto"}
+        self.request(manage, 400, {k: v for k, v in rename.items() if k != "activo"}, "PUT")
+        self.assertIn({"codigo": "UND", "nombre": "Unidad A"}, self.request(REFS)["unidades"])
         item = {"codigo": "PRUEBA-GAP", "nombre": "Prueba", "codigoUnspsc": "10101010", "codigoAuxiliar": "A.10",
                 "codigoUnidad": "UND", "precioReferencia": "1.00", "estado": "ACTIVO", "vigenteDesde": "2026-01-01",
                 "referenciaOperacion": "gap03"}

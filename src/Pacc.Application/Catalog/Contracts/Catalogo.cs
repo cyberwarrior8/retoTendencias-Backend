@@ -26,4 +26,5 @@ public sealed record ResultadoCatalogo(Guid ImportacionId, string ReferenciaOper
 public sealed record ReferenciaAdministrada(string Tipo, string Codigo, string Nombre, bool Activo, long Revision);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CambioReferencia(string Tipo, string Codigo, string Nombre, bool Activo, long RevisionEsperada);
+public sealed record CambioReferencia(string Tipo, string Codigo, string Nombre,
+    [property: JsonRequired] bool Activo, [property: JsonRequired] long RevisionEsperada);
