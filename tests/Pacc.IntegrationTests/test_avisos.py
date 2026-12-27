@@ -172,6 +172,8 @@ class Avisos(EscenarioAprobacion):
         last = self.request(DIRECTOR, 200, NOTICES + "?limite=1&antesDe=" + str(page["siguiente"]))
         self.assertEqual(last["avisos"], [read])
         self.assertIsNone(last["siguiente"])
+        empty = self.request(DIRECTOR, 200, NOTICES + "?antesDe=" + str(read["id"]))
+        self.assertEqual(empty, {"noLeidos": 1, "avisos": [], "siguiente": None})
         self.status(DIRECTOR, NOTICES + "/" + str(latest["id"]), "enviado")
         self.assertEqual(self.messages()["total"], 3)
 
@@ -214,6 +216,8 @@ class Avisos(EscenarioAprobacion):
         # El destinatario que realizó el último envío recibe también el resultado presupuestario.
         self.request(DIRECTOR, 200, second + "/acciones", "POST",
                      operation({"accion": "AprobarArea", "revisionEsperada": 3}))
+        pending = self.request(PRESUPUESTO, 200, NOTICES)["avisos"][0]
+        self.status(PRESUPUESTO, NOTICES + "/" + str(pending["id"]), "enviado")
         approved = operation({"accion": "AprobarPresupuesto", "revisionEsperada": 4})
         self.request(PRESUPUESTO, 200, second + "/acciones", "POST", approved)
         self.request(PRESUPUESTO, 200, second + "/acciones", "POST", approved)
@@ -237,7 +241,16 @@ class Avisos(EscenarioAprobacion):
         self.enviar()
         self.assertEqual(self.request(ADMIN, 200, gestion)["sinAsignar"], 1)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "7")
+        period = f"/api/v1/periodos/{self.draft['periodoId']}/estado"
+        self.request(ADMIN, 200, period, "PUT", {"accion": "suspender", "revisionEsperada": 1})
+        self.assertEqual(self.request(ADMIN, 200, gestion)["sinAsignar"], 0)
         grant(self.grants["director"])
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "7")
+        db.sql("UPDATE pacc.rol_delegable SET ambito='institucion' WHERE rol='director'")
+        self.request(ADMIN, 200, period, "PUT", {"accion": "reabrir", "revisionEsperada": 2})
+        self.assertEqual(self.request(ADMIN, 200, gestion)["sinAsignar"], 1)
+        self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "7")
+        db.sql("UPDATE pacc.rol_delegable SET ambito='departamento' WHERE rol='director'")
         self.assertEqual(self.request(ADMIN, 200, gestion)["sinAsignar"], 0)
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.aviso"), "8")
         self.assertEqual(self.request(OTRO, 200, NOTICES)["noLeidos"], 2)

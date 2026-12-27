@@ -57,13 +57,7 @@ public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvi
         db.EjecutarAsync(actor.TenantId, async (cn, tx, token) =>
         {
             await Reconciliar(cn, tx, actor.TenantId, token);
-            await using var cmd = new NpgsqlCommand($"""
-                SELECT count(*)::int FROM pacc.aviso n JOIN pacc.usuario u USING (tenant_id,usuario_id)
-                WHERE {Ambito} AND n.leido IS NULL
-                """, cn, tx);
-            Parametros(cmd, actor);
-            var noLeidos = (int)(await cmd.ExecuteScalarAsync(token))!;
-            var items = await Consultar(cn, tx, actor, null, antesDe, limite + 1, token);
+            var (items, noLeidos) = await Consultar(cn, tx, actor, null, antesDe, limite + 1, token);
             return items.Length <= limite ? new PaginaAvisos(items, null, noLeidos)
                 : new(items[..limite], items[limite - 1].Id, noLeidos);
         }, ct);
@@ -81,7 +75,7 @@ public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvi
                 cmd.Parameters.AddWithValue(id);
                 await cmd.ExecuteNonQueryAsync(token);
             }
-            var items = await Consultar(cn, tx, actor, id, null, 1, token);
+            var (items, _) = await Consultar(cn, tx, actor, id, null, 1, token);
             return items.SingleOrDefault() ?? throw new FalloOperacion(404);
         }, ct);
 
@@ -93,15 +87,22 @@ public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvi
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)actor.DepartamentoId ?? DBNull.Value);
     }
 
-    private static async Task<Aviso[]> Consultar(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
+    private static async Task<(Aviso[] Items, int NoLeidos)> Consultar(NpgsqlConnection cn, NpgsqlTransaction tx, SesionAutorizada actor,
         long? id, long? antesDe, int cantidad, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand($"""
-            SELECT n.aviso_id,t.accion,n.requerimiento_id,n.revision,n.creado,n.leido,n.estado_correo,n.intentos
-            FROM pacc.aviso n JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
-            JOIN pacc.usuario u USING (tenant_id,usuario_id)
-            WHERE {Ambito} AND ($5 IS NULL OR n.aviso_id=$5) AND ($6 IS NULL OR n.aviso_id<$6)
-            ORDER BY n.aviso_id DESC LIMIT $7
+            WITH visibles AS MATERIALIZED (
+                SELECT n.aviso_id,t.accion,n.requerimiento_id,n.revision,n.creado,n.leido,n.estado_correo,n.intentos
+                FROM pacc.aviso n JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
+                JOIN pacc.usuario u USING (tenant_id,usuario_id)
+                WHERE {Ambito} AND ($5 IS NULL OR n.aviso_id=$5)
+            )
+            SELECT pagina.*, total.no_leidos
+            FROM (SELECT count(*)::int AS no_leidos FROM visibles WHERE leido IS NULL) total
+            LEFT JOIN (
+                SELECT * FROM visibles WHERE $6 IS NULL OR aviso_id<$6 ORDER BY aviso_id DESC LIMIT $7
+            ) pagina ON true
+            ORDER BY pagina.aviso_id DESC
             """, cn, tx);
         Parametros(cmd, actor);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
@@ -109,15 +110,19 @@ public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvi
         cmd.Parameters.AddWithValue(cantidad);
         await using var row = await cmd.ExecuteReaderAsync(ct);
         var items = new List<Aviso>();
+        var noLeidos = 0;
         while (await row.ReadAsync(ct))
         {
+            noLeidos = row.GetInt32(8);
+            if (row.IsDBNull(0))
+                break;
             var objetivo = row.GetString(2);
             items.Add(new(row.GetInt64(0), row.GetString(1), objetivo, row.GetInt64(3),
                 row.GetFieldValue<DateTimeOffset>(4), row.IsDBNull(5) ? null : row.GetFieldValue<DateTimeOffset>(5),
                 row.GetString(6), row.GetInt32(7),
                 $"/api/v1/requerimientos/{Uri.EscapeDataString(objetivo)}/cronologia"));
         }
-        return items.ToArray();
+        return (items.ToArray(), noLeidos);
     }
 
     public Task<Entrega?> SiguienteAsync(long tenantId, CancellationToken ct) =>
