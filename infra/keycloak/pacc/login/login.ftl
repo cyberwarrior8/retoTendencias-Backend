@@ -23,7 +23,7 @@
         <#if message?has_content>
           <p role="alert"><#if message.type == 'error'>No se pudo iniciar sesión. Comprueba tus datos o contacta con el administrador.<#elseif usernameHidden??>Confirma tu cuenta para continuar.<#else>${kcSanitize(message.summary)?no_esc}</#if></p>
         </#if>
-        <form id="kc-form-login" action="${url.loginAction}" method="post">
+        <form id="kc-form-login" action="${url.loginAction}" method="post"<#if usernameHidden??> hidden</#if>>
           <div id="company" hidden>
             <label for="institution">Institución</label>
             <div class="entry-field">
@@ -40,7 +40,7 @@
           </div>
           <#if usernameHidden??>
             <div class="account">
-              <span>${(auth.attemptedUsername!'')}</span>
+              <#if (client.clientId!'') != 'pacc-spa'><span>${(auth.attemptedUsername!'')}</span></#if>
               <a id="restart" href="${url.loginRestartFlowUrl}">Usar otra cuenta</a>
             </div>
           <#else>
