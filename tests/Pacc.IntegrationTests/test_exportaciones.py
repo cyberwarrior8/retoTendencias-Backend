@@ -196,7 +196,19 @@ class Exportaciones(EscenarioOperacional):
 
     def pdf(self, contenido, reporte):
         pdf = PdfReader(BytesIO(contenido))
-        texto = "\n".join(page.extract_text() for page in pdf.pages)
+        self.assertTrue(pdf.pages)
+        if len(reporte["filas"]) >= 18:
+            self.assertGreater(len(pdf.pages), 1)
+        paginas = []
+        for indice, page in enumerate(pdf.pages, 1):
+            elementos = page["/Resources"]["/XObject"]
+            imagenes = [x.get_object() for x in elementos.values() if x.get_object()["/Subtype"] == "/Image"]
+            self.assertEqual([(img["/Width"], img["/Height"]) for img in imagenes], [(256, 256)])
+            contenido_pagina = page.extract_text()
+            self.assertIn("PACC Compras por etapa", " ".join(contenido_pagina.split()))
+            self.assertIn(f"Página {indice}", contenido_pagina)
+            paginas.append(contenido_pagina)
+        texto = "\n".join(paginas)
         compacto = " ".join(texto.split())
         self.assertIn(reporte["corte"], compacto)
         self.assertIn(reporte["periodo"]["moneda"], compacto)

@@ -4,6 +4,8 @@
     <PackageReference Include="ClosedXML" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="PDFsharp" />
+    <EmbeddedResource Include="../../infra/keycloak/pacc/login/resources/brand/pacc-09-v2-256.png"
+                      Link="Reporting/pacc-09-v2-256.png" LogicalName="Pacc.Marca.09.v2.png" />
     <EmbeddedResource Include="Reporting/Plantillas/digecog-demo-1.json" />
     <ProjectReference Include="../Pacc.Application/Pacc.Application.csproj" />
     <ProjectReference Include="../Pacc.Domain/Pacc.Domain.csproj" />
