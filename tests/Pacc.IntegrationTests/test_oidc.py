@@ -43,19 +43,21 @@ def imagen_ensayo(image):
         "-e", "JAVA_OPTS_APPEND=-XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2",
         image, "build", "--db=dev-file"
     ], text=True).strip()
+    prepared = None
     try:
-        subprocess.run(["docker", "start", "--attach", build], check=True)
-        status = subprocess.check_output(["docker", "wait", build], text=True).strip()
-        if status != "0":
-            raise RuntimeError("No se pudo preparar la imagen temporal de Keycloak")
-        prepared = subprocess.check_output(["docker", "commit", build], text=True).strip()
-    finally:
-        subprocess.run(["docker", "rm", "--force", build], check=True, stdout=subprocess.DEVNULL)
+        try:
+            subprocess.run(["docker", "start", "--attach", build], check=True)
+            status = subprocess.check_output(["docker", "wait", build], text=True).strip()
+            if status != "0":
+                raise RuntimeError("No se pudo preparar la imagen temporal de Keycloak")
+            prepared = subprocess.check_output(["docker", "commit", build], text=True).strip()
+        finally:
+            subprocess.run(["docker", "rm", "--force", build], check=True, stdout=subprocess.DEVNULL)
 
-    try:
         yield prepared, ["start", "--optimized", "--http-enabled=true", "--hostname-strict=false", "--cache=local"]
     finally:
-        subprocess.run(["docker", "image", "rm", prepared], check=True, stdout=subprocess.DEVNULL)
+        if prepared:
+            subprocess.run(["docker", "image", "rm", prepared], check=True, stdout=subprocess.DEVNULL)
 
 
 @contextmanager
@@ -100,6 +102,8 @@ def iniciar_keycloak(folder, passwords, configure, network, image, command):
             logs = subprocess.run(["docker", "logs", "--tail", "150", container], capture_output=True)
             ready = b"started in " in (logs.stdout + logs.stderr)
             cause = "arranque anunciado sin acceso al emisor" if ready else "arranque sin confirmar"
+            if logs.returncode != 0:
+                cause = "contenedor o registro no disponible"
             raise RuntimeError(f"Keycloak no respondió en el entorno de ensayo ({cause})")
         theme_endpoints[issuer] = api
         try:
@@ -107,7 +111,9 @@ def iniciar_keycloak(folder, passwords, configure, network, image, command):
         finally:
             theme_endpoints.pop(issuer, None)
     finally:
-        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
+        # --rm puede haber retirado ya el contenedor al fallar el servidor.
+        # Un error de limpieza no debe sustituir la causa del fallo del ensayo.
+        subprocess.run(["docker", "stop", container], check=sys.exc_info()[0] is None, stdout=subprocess.DEVNULL)
 
 
 def sign_in(browser, issuer, username, password, second_factor=None, new_password=None):
