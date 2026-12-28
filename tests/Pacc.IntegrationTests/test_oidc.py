@@ -31,10 +31,45 @@ CLIENT = "pacc-spa"
 
 
 @contextmanager
+def imagen_ensayo(image):
+    if os.getenv("PACC_TEST_KC_PREPARADO") != "1":
+        yield image, ["start-dev"]
+        return
+
+    # Preparar Quarkus sin iniciar el servidor ni copiar usuarios o datos de la prueba.
+    # El cliente de Docker del runner Intel no incluye necesariamente Buildx.
+    build = subprocess.check_output([
+        "docker", "create", "--network", "none",
+        "-e", "JAVA_OPTS_APPEND=-XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2",
+        image, "build", "--db=dev-file"
+    ], text=True).strip()
+    try:
+        subprocess.run(["docker", "start", "--attach", build], check=True)
+        status = subprocess.check_output(["docker", "wait", build], text=True).strip()
+        if status != "0":
+            raise RuntimeError("No se pudo preparar la imagen temporal de Keycloak")
+        prepared = subprocess.check_output(["docker", "commit", build], text=True).strip()
+    finally:
+        subprocess.run(["docker", "rm", "--force", build], check=True, stdout=subprocess.DEVNULL)
+
+    try:
+        yield prepared, ["start", "--optimized", "--http-enabled=true", "--hostname-strict=false", "--cache=local"]
+    finally:
+        subprocess.run(["docker", "image", "rm", prepared], check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
 def keycloak(folder, passwords, configure=None, network=None):
     # Usar la misma imagen fijada en Compose y un realm sin datos persistentes.
     image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
                                     cwd=ROOT, text=True).strip()
+    with imagen_ensayo(image) as (runtime, command):
+        with iniciar_keycloak(folder, passwords, configure, network, runtime, command) as issuer:
+            yield issuer
+
+
+@contextmanager
+def iniciar_keycloak(folder, passwords, configure, network, image, command):
     realm = dev.build_realm(passwords)
     realm["accessTokenLifespan"] = 12
     if configure is not None:
@@ -48,7 +83,7 @@ def keycloak(folder, passwords, configure=None, network=None):
         "-e", "PACC_API=" + api + "/api/v1",
         "-v", f"{ROOT / 'infra/keycloak/pacc'}:/opt/keycloak/themes/pacc:ro",
         "-v", f"{config}:/opt/keycloak/data/import/pacc-realm.json:ro",
-        image, "start-dev", "--import-realm", "--spi-theme--default=pacc"
+        image, *command, "--import-realm", "--spi-theme--default=pacc"
     ], text=True).strip()
     try:
         address = subprocess.check_output(["docker", "port", container, "8080/tcp"], text=True).strip()
@@ -61,7 +96,11 @@ def keycloak(folder, passwords, configure=None, network=None):
             except (URLError, OSError):
                 time.sleep(1)
         else:
-            raise RuntimeError("Keycloak no respondió en el entorno de ensayo")
+            # No publicar el log del proveedor, que puede identificar cuentas o sesiones.
+            logs = subprocess.run(["docker", "logs", "--tail", "150", container], capture_output=True)
+            ready = b"started in " in (logs.stdout + logs.stderr)
+            cause = "arranque anunciado sin acceso al emisor" if ready else "arranque sin confirmar"
+            raise RuntimeError(f"Keycloak no respondió en el entorno de ensayo ({cause})")
         theme_endpoints[issuer] = api
         try:
             yield issuer

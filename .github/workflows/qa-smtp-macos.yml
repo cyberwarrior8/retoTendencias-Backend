@@ -13,6 +13,8 @@ jobs:
     env:
       PACC_GATEWAY: '1'
       PACC_TEST_RELEASE: '1'
+      # Construir el servidor de la imagen fijada antes de iniciar la comprobación OIDC.
+      PACC_TEST_KC_PREPARADO: '1'
       NO_PROXY: localhost,127.0.0.1
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
