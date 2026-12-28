@@ -276,6 +276,11 @@ class Instituciones(unittest.TestCase):
         self.request("plataforma", 422, path, "PUT", keep | {"moneda": "XYZ"})
         changed = self.request("plataforma", 200, path, "PUT", keep)
         self.assertEqual((changed["nombre"], changed["moneda"]), ("Renombrada", "EUR"))
+        self.request("plataforma", 404, ROUTE + "/9999999", "PUT", keep)
+        stale = self.request("plataforma", 409, path, "PUT", keep)
+        self.assertEqual(stale["code"], "REVISION_OBSOLETA")
+        self.request("plataforma", 200, path + "/estado", "PUT", {"activa": False, "revisionEsperada": 2})
+        self.request("plataforma", 403, path, "PUT", keep | {"revisionEsperada": 2})
         consulta = """SELECT c.tenant_id,c.moneda,i.precio_referencia
                       FROM pacc.contexto c JOIN pacc.insumo i USING (tenant_id)
                       WHERE i.codigo_insumo='INS-0001' ORDER BY c.tenant_id"""
