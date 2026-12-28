@@ -21,6 +21,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     guardada bigint;
     original text;
+    habilitada boolean;
+    revision_vigente bigint;
 BEGIN
     IF accion IN ('alta','edicion') AND (datos->>'moneda' NOT IN ('DOP','USD')
         OR accion='alta' AND datos->>'moneda' IS NULL) THEN
@@ -29,10 +31,19 @@ BEGIN
     IF accion = 'edicion' AND objetivo IS NOT NULL THEN
         PERFORM pg_advisory_xact_lock(hashtextextended('catalogo:' || objetivo::text, 0));
         IF datos->'moneda'='null'::jsonb THEN
-            SELECT e.moneda INTO original FROM pacc.ejercicio e JOIN pacc.institucion i USING (tenant_id)
-            WHERE e.tenant_id=objetivo AND e.anio=(datos->>'anio')::smallint AND i.activa
-              AND current_setting('pacc.tenant_id',true) IN ('0',objetivo::text);
-            IF NOT FOUND THEN
+            IF coalesce(current_setting('pacc.tenant_id',true),'') NOT IN ('0',objetivo::text) THEN
+                RAISE insufficient_privilege;
+            END IF;
+            SELECT i.activa,c.revision,e.moneda INTO habilitada,revision_vigente,original
+            FROM pacc.institucion i JOIN pacc.configuracion c USING (tenant_id)
+            LEFT JOIN pacc.ejercicio e ON e.tenant_id=i.tenant_id AND e.anio=(datos->>'anio')::smallint
+            WHERE i.tenant_id=objetivo AND c.vigente FOR UPDATE OF i,c;
+            IF NOT FOUND THEN RAISE no_data_found; END IF;
+            IF NOT habilitada THEN RAISE insufficient_privilege; END IF;
+            IF revision_vigente IS DISTINCT FROM esperada THEN
+                RAISE EXCEPTION 'Revisión obsoleta' USING ERRCODE='PI001';
+            END IF;
+            IF original IS NULL THEN
                 RAISE EXCEPTION 'El ejercicio nuevo requiere moneda' USING ERRCODE='PI006';
             END IF;
             datos := jsonb_set(datos,'{moneda}',to_jsonb(original));
