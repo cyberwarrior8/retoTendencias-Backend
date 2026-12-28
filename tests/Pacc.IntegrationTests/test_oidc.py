@@ -146,8 +146,10 @@ class Oidc(unittest.TestCase):
                             "Access-Control-Request-Headers": "Authorization"})
                         with dev.HTTP.open(preflight, timeout=5) as reply:
                             self.assertEqual(reply.headers.get("Access-Control-Allow-Origin"), expected)
-                    for user, key, index in (("planificador-b", "USER_B", 1), ("admin-a", "ADMIN_A", 2),
-                                             ("planificador-a", "USER_A", 0)):
+                    for user, key, index, department in (
+                            ("planificador-b", "USER_B", 1, "D1 - Departamento B1"),
+                            ("admin-a", "ADMIN_A", 2, None),
+                            ("planificador-a", "USER_A", 0, "D1 - Departamento A1")):
                         result = sign_in(browser, issuer, user, passwords[key])
                         token = result["access_token"]
                         entry = "institucion.B" if key == "USER_B" else "institucion.A"
@@ -157,7 +159,7 @@ class Oidc(unittest.TestCase):
                             self.assertEqual(get(base, SESSION, token, "institucion.AUSENTE")[0], 403)
                         status, _, data = get(base, SESSION + "?tenantId=999&rol=administrador", token, entry)
                         self.assertEqual(status, 200)
-                        self.assertEqual(data, members["miembros"][index])
+                        self.assertEqual(data, members["miembros"][index] | {"departamento": department})
                     self.seleccion(base, issuer, token)
                     # El nombre de B coincide con el código que identifica a A al entrar por su nombre completo.
                     db.sql("UPDATE pacc.institucion SET nombre='A' WHERE tenant_id=202")

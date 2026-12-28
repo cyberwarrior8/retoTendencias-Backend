@@ -165,7 +165,10 @@ class Dgcp(EscenarioPublicacion):
             fields = {k: group[k] for k in ("grupoId", "departamentoId", "rubro", "codigoUnspsc",
                                             "codigoAuxiliar", "codigoUnidad")}
             for origin in group["origenes"]:
-                row = fields | origin
+                # La plantilla conserva las claves de origen, sin etiquetas del directorio.
+                row = fields | {k: origin[k] for k in (
+                    "requerimientoId", "revision", "lineaId", "codigoInsumo", "revisionInsumo",
+                    "proyectoId", "fuenteId", "trimestre", "cantidad", "precioUnitario", "importe")}
                 for key in ("grupoId", "departamentoId", "revision", "revisionInsumo", "proyectoId", "fuenteId"):
                     if row[key] is not None:
                         row[key] = str(row[key])
@@ -206,7 +209,7 @@ class Dgcp(EscenarioPublicacion):
         # Inyectar una discrepancia solo en la lectura del adaptador en esta base de prueba.
         db.sql("""ALTER VIEW pacc.procedencia_plan RENAME TO procedencia_real;
             CREATE VIEW pacc.procedencia_plan WITH (security_invoker=true) AS
-                SELECT tenant_id,version_id,grupo_id,requerimiento_id,linea_id,revision,''::text AS codigo_insumo,
+                SELECT tenant_id,ejercicio_id,version_id,grupo_id,requerimiento_id,linea_id,revision,''::text AS codigo_insumo,
                     revision_insumo,proyecto_id,fuente_id,cantidad,precio_unitario,importe FROM pacc.procedencia_real;
             GRANT SELECT ON pacc.procedencia_plan TO pacc_app""")
         try:
