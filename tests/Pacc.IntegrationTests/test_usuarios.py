@@ -185,11 +185,13 @@ class Usuarios(unittest.TestCase):
                 browser.close()
 
     def check_flow(self, db, browser, issuer, mailbox, directory, grants):
-        self.assertEqual([item["tenantId"] for item in self.request()], [101])
+        self.assertEqual([(u["tenantId"], u["nombre"], u["rol"]) for u in self.request()],
+                         [(101, "Lucía Tejada", "planificador")])
+        self.assertEqual(db.sql("SELECT nombre FROM pacc.usuario WHERE tenant_id=202"), "Rafael Pardo")
         other = db.sql("SELECT usuario_id FROM pacc.usuario WHERE tenant_id=202")
         self.request(USERS + "/" + other, 404)
         email = "usuario@example.invalid"
-        payload = {"correo": email, "nombre": "Cuenta de prueba", "departamentoId": 11}
+        payload = {"correo": email, "nombre": "Nora Duarte", "departamentoId": 11}
         for department in (22, 13, 999):
             self.request(USERS + "/clave", 422, payload | {"departamentoId": department}, "POST")
         self.request(USERS + "/clave", 400, payload | {"rol": "administrador"}, "POST")
@@ -200,7 +202,7 @@ class Usuarios(unittest.TestCase):
             SET LOCAL pacc.correlacion='legado';
             SET LOCAL pacc.tenant_id='101';
             INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,estado,pendiente,resultado,actor)
-            VALUES (101,'Cuenta de prueba','usuario@example.invalid',11,'{issuer}','invitado','invitar',
+            VALUES (101,'Nora Duarte','usuario@example.invalid',11,'{issuer}','invitado','invitar',
                 'IDP_PENDIENTE','admin') RETURNING usuario_id;
             COMMIT;""", "pacc_app")
         invited = self.request(USERS + "/" + legacy + "/acciones", 200,
