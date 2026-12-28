@@ -104,6 +104,8 @@ class Cabeceras(EscenarioBorrador):
         self.assertEqual([r["departamentoId"] for r in options["responsables"]], [11])
         period, foreign = options["periodos"][0], other["periodos"][0]
         pid = period["periodoId"]
+        for actor, name in ((A, "D1 - Departamento A1"), (B, "D1 - Departamento B1"), (ADMIN, None)):
+            self.assertEqual(self.request(actor, 200, "/api/v1/sesion")["departamento"], name)
         draft = operation({k: period[k] for k in ("ejercicioId", "periodoId", "anio")}, departamentoId=11)
         self.request(ADMIN, 403, ROUTE, "POST", draft)
         self.request(A, 400, ROUTE, "POST", draft | {"tenantId": 202})
@@ -125,6 +127,9 @@ class Cabeceras(EscenarioBorrador):
         self.assertEqual(first, retry)
         self.assertEqual((first["revision"], first["estado"], first["montoAnual"]), (1, "borrador", "0.00"))
         self.assertTrue(all(first[field] is None for field in references))
+        self.assertEqual(first["contexto"], {"departamento": "D1 - Departamento A1",
+                                            "desde": period["desde"], "hasta": period["hasta"]})
+        self.assertTrue(all(first[field] is None for field in ("proyecto", "fuente", "area", "responsable")))
         rid = first["requerimientoId"]
         detail = ROUTE + "/" + rid
         edit = detail + "/cabecera"
@@ -150,7 +155,11 @@ class Cabeceras(EscenarioBorrador):
         self.request(A, 422, edit, "PUT", operation(draft))
         self.request(A, 422, edit, "PUT", operation(complete, periodoId=foreign["periodoId"]))
         second = self.request(A, 200, edit, "PUT", complete)
-        self.assertEqual(second, first | references | {"revision": 2})
+        labels = {key: item["codigo"] + " - " + item["nombre"]
+                  for key, item in ((k, options[k + "s"][0]) for k in ("proyecto", "fuente", "area"))}
+        labels["responsable"] = options["responsables"][0]["nombre"]
+        self.assertEqual(second, first | references | labels | {"revision": 2})
+        self.request(A, 400, edit, "PUT", operation(complete, revisionEsperada=2, responsable="Otra persona"))
         self.assertEqual(self.request(A, 200, edit, "PUT", complete), second)
         self.assertEqual(self.request(A, 200, recovery), first)
         self.assertEqual(self.request(A, 409, edit, "PUT", operation(complete))["code"], "REVISION_OBSOLETA")

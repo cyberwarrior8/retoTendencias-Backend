@@ -40,6 +40,9 @@ class Consolidacion(EscenarioConsolidacion):
         late = self.aprobar_area(11, PAPER)
         draft = self.request(A, 201, ROUTE, "POST", operation(self.draft))["requerimientoId"]
         snapshot = self.request(ADMIN, 200, preview)
+        names = {11: "D1 - Departamento A1", 12: "D2 - Departamento A2"}
+        for entry in snapshot["requerimientos"]:
+            self.assertEqual(entry["departamento"], names[entry["departamentoId"]])
         self.assertEqual((snapshot["revisionPeriodo"], snapshot["estadoPeriodo"], snapshot["moneda"]),
                          (1, "abierto", "DOP"))
         self.assertEqual({r["requerimientoId"]: (r["revision"], r["elegible"], r["montoAnual"])
@@ -79,6 +82,13 @@ class Consolidacion(EscenarioConsolidacion):
         self.assertEqual((duplicate["requerimientoId"], duplicate["revision"], duplicate["trimestre"],
                           duplicate["repeticiones"]), (first, 5, 2, 1))
         self.conciliar(plan, {first, second}, 8)
+        for group in plan["grupos"]:
+            self.assertEqual(group["departamento"], names[group["departamentoId"]])
+            for source in group["origenes"]:
+                for key in ("fuente", "proyecto"):
+                    self.assertEqual(source[key] is not None, source[key + "Id"] is not None)
+                    if source[key]:
+                        self.assertIn(" - ", source[key])
         groups = {(g["departamentoId"], g["rubro"], g["trimestre"], g["codigoUnidad"], g["codigoAuxiliar"]):
                   (g["importe"], len(g["origenes"])) for g in plan["grupos"]}
         self.assertEqual(groups, {

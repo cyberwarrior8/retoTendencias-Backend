@@ -24,7 +24,10 @@ public sealed record ClaveGrupoPlan(long DepartamentoId, string CodigoUnspsc, st
     string CodigoUnidad, string CodigoAuxiliar, string Moneda);
 
 public sealed record DiferenciaGrupo(string Tipo, ClaveGrupoPlan Clave, long? GrupoAnteriorId, long? GrupoPosteriorId,
-    string? ImporteAnterior, string? ImportePosterior, bool CambioProcedencia);
+    string? ImporteAnterior, string? ImportePosterior, bool CambioProcedencia)
+{
+    public string? Departamento { get; init; }
+}
 
 public sealed record DiferenciaOrigen(string Tipo, long? GrupoAnteriorId, long? GrupoPosteriorId, bool CambioClave,
     OrigenPlan? Antes, OrigenPlan? Despues);

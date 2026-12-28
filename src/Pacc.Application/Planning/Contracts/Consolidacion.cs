@@ -9,7 +9,10 @@ public sealed record ElegibilidadPlan(long EjercicioId, long PeriodoId, long Rev
     string EstadoPeriodo, string Moneda, CandidatoPlan[] Requerimientos);
 
 public sealed record CandidatoPlan(string RequerimientoId, long DepartamentoId, long Revision,
-    string Estado, int NumeroLineas, bool Elegible, string? MontoAnual);
+    string Estado, int NumeroLineas, bool Elegible, string? MontoAnual)
+{
+    public string? Departamento { get; init; }
+}
 
 public sealed record ResultadoConsolidacion(long EjercicioId, long PeriodoId, long RevisionEsperada,
     Guid ReferenciaOperacion, DateTimeOffset Iniciada, string Estado, string? CodigoError, VersionPlan? Version);
@@ -19,11 +22,18 @@ public sealed record VersionPlan(long VersionId, long TenantId, long EjercicioId
     string Moneda, string Total, GrupoPlan[] Grupos, ExclusionPlan[] Exclusiones, DuplicadoPlan[] Duplicados);
 
 public sealed record GrupoPlan(long GrupoId, long DepartamentoId, string CodigoUnspsc, string Rubro, int Trimestre,
-    string CodigoUnidad, string CodigoAuxiliar, string Moneda, string Importe, OrigenPlan[] Origenes);
+    string CodigoUnidad, string CodigoAuxiliar, string Moneda, string Importe, OrigenPlan[] Origenes)
+{
+    public string? Departamento { get; init; }
+}
 
 public sealed record OrigenPlan(string RequerimientoId, Guid LineaId, long Revision, int Trimestre,
     string CodigoInsumo, long RevisionInsumo, long? ProyectoId, long? FuenteId, string Cantidad,
-    string PrecioUnitario, string Importe);
+    string PrecioUnitario, string Importe)
+{
+    public string? Proyecto { get; init; }
+    public string? Fuente { get; init; }
+}
 
 public sealed record ExclusionPlan(string Requerimiento, long Revision, string Estado, int Lineas);
 

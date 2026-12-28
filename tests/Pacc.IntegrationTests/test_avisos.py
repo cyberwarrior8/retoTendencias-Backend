@@ -225,6 +225,8 @@ class Avisos(EscenarioAprobacion):
         self.assertEqual((first["accion"], first["revision"], first["requerimientoId"]),
                          ("EnviarRevision", 3, rid))
         self.assertEqual(first["enlace"], route + "/cronologia")
+        self.assertEqual(first["contexto"]["departamento"], "D1 - Departamento A1")
+        self.assertEqual(set(first["contexto"]), {"departamento", "desde", "hasta"})
         self.assertEqual(self.request(DIRECTOR, 200, first["enlace"])[-1]["estado"], "en_revision")
         self.assertIsNone(first["leido"])
         for user in (A, B, AJENO, OTRO, PRESUPUESTO):

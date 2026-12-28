@@ -14,7 +14,10 @@ internal static class EjemplosCabecera
         var leer = doc.Paths[CabeceraEndpoints.Path + "/{id}"].Operations![HttpMethod.Get];
         var editar = doc.Paths[CabeceraEndpoints.Path + "/{id}/cabecera"].Operations![HttpMethod.Put];
         var datos = new DatosCabecera(1001, 2026, 1, 11, Guid.Parse("ff2b60cd-885e-45ec-975f-ad252d0431f2"));
-        var alta = new CabeceraBorrador(id, 1, "borrador", 1001, 2026, "DOP", 1, 11, null, null, null, null, 0, "0.00", "abierto");
+        var alta = new CabeceraBorrador(id, 1, "borrador", 1001, 2026, "DOP", 1, 11, null, null, null, null, 0, "0.00", "abierto")
+        {
+            Contexto = new("D1 - Departamento de planificación", new(2026, 1, 1), new(2026, 12, 31))
+        };
         var cambio = datos with
         {
             ReferenciaOperacion = Guid.Parse("cd25d58f-5914-4faf-9dd2-dd41f78b1b5d"),
@@ -32,7 +35,18 @@ internal static class EjemplosCabecera
         crear.Responses!["201"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(alta, json);
         leer.Responses!["200"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(alta, json);
         editar.Responses!["200"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(
-            alta with { Revision = 2, ProyectoId = 1, FuenteId = 1, AreaId = 15, ResponsableId = 1 }, json);
+            alta with
+            {
+                Revision = 2,
+                ProyectoId = 1,
+                Proyecto = "PR1 - Mantenimiento",
+                FuenteId = 1,
+                Fuente = "F1 - Fondos generales",
+                AreaId = 15,
+                Area = "A1 - Servicios",
+                ResponsableId = 1,
+                Responsable = "Julia García"
+            }, json);
         editar.Responses["409"].Content!.Values.Single().Example = JsonSerializer.SerializeToNode(
             ApiProblem.Create(409, "ejemplo", new Dictionary<string, string[]> { ["revisionEsperada"] = ["Consulte la revisión vigente."] }), json);
         Lineas(doc, id);

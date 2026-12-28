@@ -7,7 +7,10 @@ public sealed record Usuario(long Id, long TenantId, string Nombre, string Corre
     [property: JsonIgnore] string Emisor, [property: JsonIgnore] string Cuenta,
     [property: JsonIgnore] string? Sujeto, [property: JsonIgnore] long RevocadoHasta,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AccesoInicial? AccesoInicial = null,
-    bool AltaTemporal = false);
+    bool AltaTemporal = false)
+{
+    public string? Departamento { get; init; }
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AccesoInicial(string Rol, string[] Permisos);

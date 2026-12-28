@@ -14,4 +14,7 @@ public sealed record Transicion(string RequerimientoId, long RevisionActual, str
 
 public sealed record EnRevision(string RequerimientoId, long RevisionActual, string Estado, long DepartamentoId,
     long PeriodoId, int Anio, string Moneda, string MontoAnual, int NumeroLineas, DateTimeOffset Instante,
-    string EstadoPeriodo);
+    string EstadoPeriodo)
+{
+    public ContextoRequerimiento? Contexto { get; init; }
+}
