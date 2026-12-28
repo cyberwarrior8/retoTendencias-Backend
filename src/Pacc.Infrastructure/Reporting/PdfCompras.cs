@@ -41,6 +41,9 @@ internal static class PdfCompras
     {
         Inicializar(fuente);
         using var documento = new PdfDocument();
+        using var recurso = typeof(PdfCompras).Assembly.GetManifestResourceStream("Pacc.Marca.09.v2.png")
+            ?? throw new InvalidOperationException("Falta el recurso de marca de PACC.");
+        using var marca = XImage.FromStream(recurso);
         documento.Info.Title = "Compras por etapa";
         XFont Letra(double tamano) => new("Pacc", tamano, XFontStyleEx.Regular, new XPdfFontOptions(PdfFontEncoding.Unicode));
         var titulo = Letra(18);
@@ -54,7 +57,7 @@ internal static class PdfCompras
         double y = 0;
         const int ancho = 762;
 
-        IEnumerable<string> Lineas(string texto, XFont letra)
+        IEnumerable<string> Lineas(string texto, XFont letra, int limite = ancho)
         {
             var actual = new StringBuilder();
             double usado = 0;
@@ -62,7 +65,7 @@ internal static class PdfCompras
             {
                 var c = Rune.IsControl(rune) ? " " : rune.ToString();
                 var avance = lienzo.MeasureString(c, letra).Width;
-                if (usado + avance > ancho)
+                if (usado + avance > limite)
                 {
                     yield return actual.ToString();
                     actual.Clear();
@@ -82,22 +85,27 @@ internal static class PdfCompras
             pagina.Size = PageSize.A4;
             pagina.Orientation = PageOrientation.Landscape;
             lienzo = XGraphics.FromPdfPage(pagina);
-            lienzo.DrawRectangle(azul, 0, 0, pagina.Width.Point, 62);
-            lienzo.DrawString("PACC    /    Compras por etapa", titulo, XBrushes.White, 32, 28);
-            lienzo.DrawString(string.Join("     ·     ", contexto.Take(5).Select(d => $"{d.Item1} {d.Item2.ConGuion()}")),
-                normal, XBrushes.White, 33, 48);
-            y = 79;
-            var alcance = string.Join("    ·    ", contexto.Skip(5).Take(5).Select(d => $"{d.Item1} {d.Item2.ConGuion()}"));
+            var cabecera = string.Join("      ", contexto.Take(5).Select(d => $"{d.Item1} {d.Item2.ConGuion()}"));
+            var resumen = Lineas(cabecera, normal, 720).ToArray();
+            var alto = 62 + Math.Max(0, resumen.Length - 1) * 14;
+            lienzo.DrawRectangle(azul, 0, 0, pagina.Width.Point, alto);
+            lienzo.DrawRoundedRectangle(XBrushes.White, 32, 11, 40, 40, 14, 14);
+            lienzo.DrawImage(marca, 32, 11, 40, 40);
+            lienzo.DrawString("PACC    Compras por etapa", titulo, XBrushes.White, 86, 28);
+            for (var i = 0; i < resumen.Length; i++)
+                lienzo.DrawString(resumen[i], normal, XBrushes.White, 87, 48 + i * 14);
+            y = alto + 17;
+            var alcance = string.Join("      ", contexto.Skip(5).Take(5).Select(d => $"{d.Item1} {d.Item2.ConGuion()}"));
             foreach (var linea in Lineas(alcance, detalle))
             {
                 lienzo.DrawString(linea, detalle, gris, 33, y);
                 y += 13;
             }
             lienzo.DrawRectangle(verde, 32, y - 5, 778, 24);
-            lienzo.DrawString(string.Join("      ·      ", contexto.Skip(10).Select(d => $"{d.Item1} {d.Item2}")),
+            lienzo.DrawString(string.Join("      ", contexto.Skip(10).Select(d => $"{d.Item1} {d.Item2}")),
                 normal, XBrushes.White, 40, y + 11);
             y += 26;
-            lienzo.DrawString("Importes por etapa en " + datos.Periodo.Moneda + "    /    No sumar etapas entre sí.",
+            lienzo.DrawString("Importes por etapa en " + datos.Periodo.Moneda + "      No sumar etapas entre sí.",
                 detalle, gris, 32, 574);
             lienzo.DrawString($"Página {documento.PageCount}", detalle, verde, 740, 574);
         }
@@ -112,9 +120,9 @@ internal static class PdfCompras
             {
                 ct.ThrowIfCancellationRequested();
                 var v = ArchivoCompras.Valores(fila, datos.Periodo.Moneda);
-                var principal = $"{v[1]}      {v[2].ToUpperInvariant()}   {v[3]}      {v[17]} {v[18]}      ·      Registro {v[0]}      Origen {v[4].ConGuion()}";
-                var relacion = $"Solicitud {v[5]}    Expediente {v[6]}    Versión {v[7]}    Grupo {v[8]}    ·    Departamento {v[9]}   {v[10]}    ·    T{v[11]}    Proyectos {v[12].ConGuion()}";
-                var clasificacion = $"Proveedor {v[13].ConGuion()}    ·    Partida {v[14].ConGuion()}    ·    Auxiliar {v[15]}    ·    Rubro {v[16]}";
+                var principal = $"{v[1]}      {v[2].ToUpperInvariant()}   {v[3]}      {v[17]} {v[18]}      Registro {v[0]}      Origen {v[4].ConGuion()}";
+                var relacion = $"Solicitud {v[5]}    Expediente {v[6]}    Versión {v[7]}    Grupo {v[8]}      Departamento {v[9]}   {v[10]}      T{v[11]}    Proyectos {v[12].ConGuion()}";
+                var clasificacion = $"Proveedor {v[13].ConGuion()}      Partida {v[14].ConGuion()}      Auxiliar {v[15]}      Rubro {v[16]}";
                 var lineas = Lineas(principal, normal).Select(t => (t, normal, azul))
                     .Concat(Lineas(relacion, detalle).Select(t => (t, detalle, gris)))
                     .Concat(Lineas(clasificacion, detalle).Select(t => (t, detalle, gris))).ToList();

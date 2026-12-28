@@ -1,3 +1,4 @@
+<#import "pacc-brand.ftl" as pacc>
 <!doctype html>
 <html lang="es">
 <head>
@@ -6,18 +7,13 @@
   <meta name="referrer" content="no-referrer">
   <title>Nueva contraseña | PACC</title>
   <link rel="stylesheet" href="${url.resourcesPath}/access.css">
+  <@pacc.head />
   <script src="${url.resourcesPath}/access.js"></script>
 </head>
 <body>
   <main class="access" data-api="${properties.paccApi!''}" data-portal="<#if realm.name == properties.paccRealm>pacc</#if>">
     <div class="access-scene">
-      <strong class="brand">
-        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="#065bc7"/>
-          <path d="M7 13 18 7l11 6-11 6z" fill="white"/>
-          <path d="m7 18 11 6 11-6M7 23l11 6 11-6" fill="none" stroke="white" stroke-width="2.2" stroke-linejoin="round"/>
-        </svg>PACC
-      </strong>
+      <@pacc.mark />
       <p>Plan Anual de Compras<br>y Contrataciones</p>
     </div>
     <section class="access-body">

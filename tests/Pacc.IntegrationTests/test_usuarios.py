@@ -50,15 +50,37 @@ def change_password(browser, issuer, email, mailbox, count, password):
     if messages["total"] != count or messages["messages"][0]["To"][0]["Address"] != email:
         raise AssertionError("No se confirmó el mensaje de acceso")
     message = read(mailbox + "/api/v1/message/" + messages["messages"][0]["ID"])
+    source = re.search(r'<img\s+src="([^"]+)"\s+alt="PACC"', message["HTML"])
+    if not source or "Plan Anual de Compras y Contrataciones" not in message["HTML"]:
+        raise AssertionError("Falta la cabecera de acceso de PACC")
+    image = html.unescape(source.group(1))
+    if not image.startswith(issuer.split("/realms/")[0] + "/resources/") or not image.endswith(
+            "/email/pacc/brand/pacc-09-v2-128.png"):
+        raise AssertionError("La imagen del mensaje debe apuntar al tema local de correo")
+    with dev.HTTP.open(image, timeout=5) as response:
+        if response.read() != (ROOT / "infra/keycloak/pacc/login/resources/brand/pacc-09-v2-128.png").read_bytes():
+            raise AssertionError("La marca del correo difiere de la del acceso")
     link = next(html.unescape(url) for url in re.findall(r'href="([^"]+)"', message["HTML"])
                 if url.startswith(issuer + "/login-actions/action-token?"))
     page = browser.new_page()
+
+    def check_brand():
+        page.wait_for_function("""() => {
+            const mark = document.querySelector('.brand img, .pacc-brand img');
+            return mark?.alt === "PACC" && mark.naturalWidth > 0 && document.title.includes("PACC")
+                && document.querySelectorAll('link[rel="icon"][href*="pacc-09-v2-"]').length === 3
+                && !!document.querySelector('link[rel="apple-touch-icon"]');
+        }""", timeout=5000)
+
     try:
         page.goto(link)
         if not page.url.startswith(issuer + "/"):
             raise AssertionError("Emisor inesperado")
         if not page.locator("#password-new").is_visible():
+            check_brand()
             page.locator("#kc-info-message a, #kc-accept").first.click(timeout=5000)
+        page.locator("#password-new").wait_for(timeout=5000)
+        check_brand()
         page.locator("#password-new").fill(password, timeout=5000)
         page.locator("#password-confirm").fill(password)
         page.locator("[type=submit]").first.click()
