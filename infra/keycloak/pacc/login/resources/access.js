@@ -71,10 +71,27 @@ document.addEventListener("DOMContentLoaded", () => {
     form.hidden = true;
     return;
   }
-  if (context) byId("restart")?.addEventListener("click", () => {
-    // El reinicio explícito de Keycloak puede cambiar tab_id.
-    sessionStorage.setItem(key, JSON.stringify({ restart: true, context, expires: Date.now() + 30000 }));
-  });
+  const restart = byId("restart");
+  if (context && restart) {
+    // Al cambiar de entrada, Keycloak a veces pide solo la contraseña de la cuenta anterior.
+    // Usar su reinicio una vez al entrar en /auth. Nunca repetirlo en login-actions.
+    const rememberRestart = () => {
+      sessionStorage.setItem(key, JSON.stringify({ restart: true, context, expires: Date.now() + 30000 }));
+    };
+    restart.addEventListener("click", rememberRestart);
+    if (query.has("pacc_entrada") && location.pathname.endsWith("/protocol/openid-connect/auth") &&
+        restart.origin === location.origin) {
+      try {
+        rememberRestart();
+        location.replace(restart.href);
+        return;
+      } catch {
+        byId("description").textContent = "No se pudo recuperar el acceso. Activa el almacenamiento y vuelve al portal.";
+        return;
+      }
+    }
+  }
+  form.hidden = false;
   paintTheme(context?.theme);
   if (context?.theme === "system") system.addEventListener("change", () => paintTheme(context.theme));
 
