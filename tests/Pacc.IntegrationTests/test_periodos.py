@@ -63,7 +63,9 @@ class Periodos(unittest.TestCase):
         subir = (migraciones / "048_calendario.sql").read_text(encoding="utf8")
         retroceder = (migraciones / "052_preparacion_ejercicio.down.sql").read_text(encoding="utf8")
         restaurar = (migraciones / "052_preparacion_ejercicio.sql").read_text(encoding="utf8")
-        db.sql(f"BEGIN;\n{retroceder}\n{bajar}\n{subir}\n{restaurar}\nCOMMIT;")
+        permitir = (migraciones / "053_periodos_sin_solapamiento.down.sql").read_text(encoding="utf8")
+        proteger = (migraciones / "053_periodos_sin_solapamiento.sql").read_text(encoding="utf8")
+        db.sql(f"BEGIN;\n{permitir}\n{retroceder}\n{bajar}\n{subir}\n{restaurar}\n{proteger}\nCOMMIT;")
         self.assertEqual(db.sql("""SET TIME ZONE 'Asia/Tokyo';
             SELECT pacc.estado_periodo('creado','2026-01-01','2026-12-31','2026-01-01T03:59:59Z'),
                    pacc.estado_periodo('creado','2026-01-01','2026-12-31','2026-01-01T04:00:00Z'),
@@ -142,6 +144,8 @@ class Periodos(unittest.TestCase):
         suspended = change("suspender", 1)
         self.assertEqual((suspended["estado"], suspended["acciones"]), ("suspendido", ["reanudar"]))
         guardar(False)
+        dentro = nuevo | {"desde": f"{anio}-12-01", "hasta": f"{anio}-12-04"}
+        self.assertEqual(self.request(admin, 409, ROUTE, "POST", dentro)["code"], "PERIODO_SOLAPADO")
         self.assertEqual(change("reanudar", 1, 409)["code"], "REVISION_OBSOLETA")
         self.assertEqual(change("reanudar", 2)["estado"], "abierto")
         guardar(True)
@@ -173,8 +177,46 @@ class Periodos(unittest.TestCase):
             self.assertEqual({k: period[k] for k in dates}, dates)
             self.assertEqual(db.sql(f"SELECT isfinite(desde) AND isfinite(hasta) FROM pacc.periodo "
                                     f"WHERE tenant_id=101 AND ejercicio_id={eid}"), "t")
+        self.check_overlap(db, anio, permitir, proteger)
         with self.assertRaises(subprocess.CalledProcessError):
             db.sql("SELECT pacc.gestionar_periodo(101,'admin','abrir',1,1,NULL,NULL,NULL)", "pacc_app")
+
+    def check_overlap(self, db, anio, permitir, proteger):
+        # Un ejercicio siguiente y otra institución pueden usar los mismos días de captura.
+        db.sql(f"""INSERT INTO pacc.ejercicio(tenant_id,anio,moneda)
+                   VALUES(101,{anio+1},'DOP'), (202,{anio+1},'DOP') ON CONFLICT DO NOTHING""")
+        eid = int(db.sql(f"SELECT ejercicio_id FROM pacc.ejercicio WHERE tenant_id=101 AND anio={anio+1}"))
+        db.sql(f"""INSERT INTO pacc.periodo(tenant_id,ejercicio_id,desde,hasta)
+                   SELECT 202,ejercicio_id,'{anio}-11-15','{anio}-12-10' FROM pacc.ejercicio
+                   WHERE tenant_id=202 AND anio={anio+1}""")
+        url = ROUTE + f"?ejercicioId={eid}"
+
+        def create(start, end, conflict=None):
+            data = {"ejercicioId": eid, "desde": f"{anio}-{start}", "hasta": f"{anio}-{end}"}
+            result = self.request("admin-a", 409 if conflict else 201, ROUTE, "POST", data)
+            if conflict:
+                self.assertEqual(result["code"], conflict)
+                self.assertIn(f"15/11/{anio} – 10/12/{anio}", result["errors"]["desde"][0])
+            return result
+
+        first = create("11-15", "12-10")
+        create("11-15", "12-10", "PERIODO_EXISTENTE")
+        for dates in (("11-01", "11-15"), ("12-10", "12-30"), ("12-10", "12-10")):
+            create(*dates, "PERIODO_LIMITE_COMPARTIDO")
+        for dates in (("11-07", "11-20"), ("11-20", "12-15"), ("11-01", "12-31"), ("11-20", "11-20")):
+            create(*dates, "PERIODO_SOLAPADO")
+        adjacent = create("12-11", "12-11")
+        self.assertEqual(self.request("admin-a", 200, url), [first, adjacent])
+
+        # El esquema anterior permitía solapamientos. Conservar ambas filas, revisiones y acceso.
+        db.sql(permitir)
+        old = create("11-18", "11-25")
+        db.sql(proteger)
+        create("11-16", "11-19", "PERIODO_SOLAPADO")
+        self.assertEqual(self.request("planificador-a", 200, url),
+                         [row | {"acciones": []} for row in [first, old, adjacent]])
+        self.assertEqual(db.sql(f"""SELECT count(*) FROM pacc.evento_auditoria WHERE entidad='periodo'
+                           AND tenant_id=101 AND posterior->>'ejercicio_id'='{eid}'"""), "3")
 
 
 if __name__ == "__main__":
