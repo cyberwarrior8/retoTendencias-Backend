@@ -61,7 +61,9 @@ class Periodos(unittest.TestCase):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         bajar = (migraciones / "048_calendario.down.sql").read_text(encoding="utf8")
         subir = (migraciones / "048_calendario.sql").read_text(encoding="utf8")
-        db.sql(f"BEGIN;\n{bajar}\n{subir}\nCOMMIT;")
+        retroceder = (migraciones / "052_preparacion_ejercicio.down.sql").read_text(encoding="utf8")
+        restaurar = (migraciones / "052_preparacion_ejercicio.sql").read_text(encoding="utf8")
+        db.sql(f"BEGIN;\n{retroceder}\n{bajar}\n{subir}\n{restaurar}\nCOMMIT;")
         self.assertEqual(db.sql("""SET TIME ZONE 'Asia/Tokyo';
             SELECT pacc.estado_periodo('creado','2026-01-01','2026-12-31','2026-01-01T03:59:59Z'),
                    pacc.estado_periodo('creado','2026-01-01','2026-12-31','2026-01-01T04:00:00Z'),

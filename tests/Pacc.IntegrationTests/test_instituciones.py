@@ -10,14 +10,14 @@ import tempfile
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request
+from ejercicios import Ejercicios, ROUTE
 from local_db import database
 from test_oidc import ROOT, SESSION, dev, keycloak, server, sign_in, sync_playwright
 
-ROUTE = "/api/v1/instituciones"
 LOGO = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 
-class Instituciones(unittest.TestCase):
+class Instituciones(Ejercicios, unittest.TestCase):
     def request(self, account, expected, path=ROUTE, method="GET", data=None):
         req = Request(self.base + path, method=method, headers={
             "Authorization": "Bearer " + self.tokens[account],
@@ -61,6 +61,7 @@ class Instituciones(unittest.TestCase):
                     self.primer_administrador(db, browser, issuer)
                     self.acceso_univoco(db)
                     self.moneda_y_precios(db)
+                    self.ejercicio_siguiente(db)
                     browser.close()
 
     def acceso_univoco(self, db):
@@ -250,52 +251,7 @@ class Instituciones(unittest.TestCase):
         self.assertCountEqual([e["accion"] for e in json.loads(trace)],
                               ["alta", "clave_emitida", "restablecimiento_solicitado", "clave_emitida", "activacion"])
         self.assertFalse(any(s in trace for s in (email, temporary, password, proposed["nombre"])))
-
-    def moneda_y_precios(self, db):
-        # Ambas instituciones de ensayo ya tenían precios. Una nueva puede usar USD.
-        data = {"codigo": "SINPRECIOS", "nombre": "Sin precios", "dominio": "sin-precios.example.invalid",
-                "anio": 2026, "moneda": "DOP", "parametros": {}, "logoPng": None}
-        new = self.request("plataforma", 201, ROUTE, "POST", data)
-        empty = ROUTE + "/" + str(new["tenantId"])
-        allowed = self.request("plataforma", 200, empty, "PUT",
-                               data | {"anio": 2027, "moneda": "USD", "revisionEsperada": 1})
-        self.assertEqual((allowed["anio"], allowed["moneda"]), (2027, "USD"))
-        self.assertEqual([(e["anio"], e["moneda"]) for e in allowed["ejercicios"]], [(2027, "USD"), (2026, "DOP")])
-        self.request("plataforma", 422, empty, "PUT", data | {"anio": 2028, "moneda": None, "revisionEsperada": 2})
-        self.request("plataforma", 422, ROUTE, "POST", data | {"moneda": None})
-        # Una institución anterior a la lista de monedas sigue admitiendo correcciones del nombre.
-        db.sql("""SET pacc.tenant_id='0';
-            SET pacc.ip='127.0.0.1';
-            SET pacc.correlacion='ejercicio-anterior';
-            SELECT pacc.gestionar_institucion_040('alta',NULL,'ensayo',NULL,
-                '{"codigo":"LEGADO","nombre":"Legado","dominio":"legado.example.invalid",
-                  "anio":2025,"moneda":"EUR","parametros":{}}',NULL);""")
-        old = next(x for x in self.request("plataforma", 200) if x["codigo"] == "LEGADO")
-        path = ROUTE + "/" + str(old["tenantId"])
-        keep = {key: old[key] for key in data} | {"nombre": "Renombrada", "moneda": None, "revisionEsperada": 1}
-        self.request("plataforma", 422, path, "PUT", keep | {"moneda": "XYZ"})
-        changed = self.request("plataforma", 200, path, "PUT", keep)
-        self.assertEqual((changed["nombre"], changed["moneda"]), ("Renombrada", "EUR"))
-        self.request("plataforma", 404, ROUTE + "/9999999", "PUT", keep)
-        stale = self.request("plataforma", 409, path, "PUT", keep)
-        self.assertEqual(stale["code"], "REVISION_OBSOLETA")
-        self.request("plataforma", 200, path + "/estado", "PUT", {"activa": False, "revisionEsperada": 2})
-        self.request("plataforma", 403, path, "PUT", keep | {"revisionEsperada": 2})
-        consulta = """SELECT c.tenant_id,c.moneda,i.precio_referencia
-                      FROM pacc.contexto c JOIN pacc.insumo i USING (tenant_id)
-                      WHERE i.codigo_insumo='INS-0001' ORDER BY c.tenant_id"""
-        self.assertEqual(db.sql(consulta), "101|DOP|12.50\n202|DOP|30.00")
-        for tenant, cuenta, otra in [(101, "admin-a", "USD"), (202, "plataforma", "USD")]:
-            path = ROUTE + "/" + str(tenant)
-            original = self.request(cuenta, 200, path)
-            fields = ("codigo", "nombre", "dominio", "parametros", "logoPng")
-            data = {key: original[key] for key in fields} | {"anio": 2033, "moneda": otra,
-                                                          "revisionEsperada": original["revision"]}
-            problem = self.request(cuenta, 409, path, "PUT", data)
-            self.assertEqual(problem["code"], "MONEDA_CATALOGO_INCOMPATIBLE")
-            self.assertEqual(original, self.request(cuenta, 200, path))
-            self.assertEqual(db.sql(f"SELECT count(*) FROM pacc.ejercicio WHERE tenant_id={tenant} AND anio=2033"), "0")
-        self.assertEqual(db.sql(consulta), "101|DOP|12.50\n202|DOP|30.00")
+        self.primera_tarifa(route)
 
     def check_flow(self, db):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
@@ -357,7 +313,8 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.logo_institucion WHERE tenant_id=101"), "0")
         # ESC-046. Deben revertirse también el nuevo ejercicio, el logo y el historial.
         db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT simular_fallo CHECK(false) NOT VALID")
-        fallo = self.request(admin, 503, own, "PUT", edit | {"anio": 2027, "moneda": "DOP"})
+        fallo = self.request(admin, 503, own, "PUT", edit)
+        self.request(admin, 503, own + "/ejercicios", "POST", {"anio": 2027, "moneda": "DOP", "revisionEsperada": 1})
         self.assertEqual(fallo["code"], "AUDITORIA_NO_DISPONIBLE")
         self.assertNotIn("Norte", json.dumps(fallo))
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_fallo")
@@ -367,7 +324,8 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria "
                                 "WHERE tenant_id=101 AND entidad='institucion'"), "0")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.ejercicio WHERE tenant_id=101 AND anio=2027"), "0")
-        updated = self.request(admin, 200, own, "PUT", edit | {"anio": 2027, "moneda": "DOP"})
+        self.request(admin, 409, own, "PUT", edit | {"anio": 2027})
+        updated = self.request(admin, 200, own, "PUT", edit)
         self.assertEqual(updated["revision"], 2)
         self.assertEqual(updated["moneda"], "DOP")
         self.assertEqual(self.request(admin, 200, SESSION)["institucion"], "Nueva A")

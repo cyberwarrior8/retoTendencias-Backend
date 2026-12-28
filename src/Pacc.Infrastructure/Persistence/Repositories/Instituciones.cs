@@ -59,6 +59,12 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
         CancellationToken ct) => Mutar(actor, id, id is null ? "alta" : "edicion", datos.RevisionEsperada,
             new { datos.Codigo, datos.Nombre, datos.Dominio, datos.Anio, datos.Moneda, datos.Parametros }, logo, ct);
 
+    public Task<Institucion> PrepararAsync(SesionAutorizada actor, long id, PreparacionEjercicio datos,
+        CancellationToken ct) => Mutar(actor, id, "preparar", datos.RevisionEsperada, datos, null, ct);
+
+    public Task<Institucion> ActivarAsync(SesionAutorizada actor, long id, VigenciaEjercicio datos,
+        CancellationToken ct) => Mutar(actor, id, "establecer_vigente", datos.RevisionEsperada, datos, null, ct);
+
     public Task<Institucion> CambiarEstadoAsync(SesionAutorizada actor, long id, EstadoInstitucion estado,
         CancellationToken ct) => Mutar(actor, id, "estado", estado.RevisionEsperada, estado, null, ct);
 
@@ -108,6 +114,10 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
                 "PI005" => new FalloOperacion(409, "MONEDA_CATALOGO_INCOMPATIBLE", "moneda",
                     "El catálogo ya contiene precios en otra moneda. Conserve la moneda actual."),
                 "PI006" => new FalloOperacion(422, campo: "moneda", detalle: "Seleccione una moneda para el nuevo ejercicio."),
+                "PI007" => new FalloOperacion(409, "EJERCICIO_NO_DISPONIBLE", "anio",
+                    "Use las acciones del ejercicio siguiente. Editar no cambia el ejercicio vigente."),
+                "PI008" => new FalloOperacion(409, "EJERCICIO_PREPARADO", "anio",
+                    "El ejercicio siguiente ya está preparado. Actualice la lista."),
                 "P0002" => new FalloOperacion(404),
                 _ => error
             };
