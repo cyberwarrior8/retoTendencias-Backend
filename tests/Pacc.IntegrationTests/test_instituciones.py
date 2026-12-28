@@ -125,6 +125,18 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(lookup("centro"), {"codigo": "CENTRO"})
         self.assertEqual(lookup("otra"), {"codigo": "OTRA"})
 
+        # Dirección inversa. El nombre inactivo no se puede editar y el código nuevo sería permanente.
+        legacy = create("SUR", " ſede ", "sur")
+        legacy_id = self.request(platform, 201, ROUTE, "POST", legacy)["tenantId"]
+        legacy_path = f"{ROUTE}/{legacy_id}/estado"
+        conflict("codigo", create("SEDE", "Regional", "regional"))
+        self.assertEqual(lookup("ſede"), {"codigo": "SUR"})
+        self.request(platform, 200, legacy_path, "PUT", {"activa": False, "revisionEsperada": 1})
+        conflict("codigo", create("SEDE", "Regional", "regional"))
+        self.assertEqual(lookup("ſede"), {"codigo": None})
+        self.request(platform, 200, legacy_path, "PUT", enable)
+        self.assertEqual(lookup("ſede"), {"codigo": "SUR"})
+
         # Dos ediciones de filas diferentes compiten por el mismo nombre de entrada.
         def edit(pair):
             url, data = pair

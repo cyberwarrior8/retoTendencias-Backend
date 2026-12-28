@@ -86,7 +86,7 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
                 return previa with { Activa = false, Revision = previa.Revision + 1 };
             var registrada = (await Obtener(conn, tx, saved, actor.EsPlataforma(), token)).Single();
             if (registrada.Activa)
-                await VerificarAccesoAsync(conn, tx, registrada, token);
+                await VerificarAccesoAsync(conn, tx, registrada, id is null, token);
             return registrada;
         }
         catch (PostgresException error)
@@ -110,14 +110,20 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
     // Usar el mismo directorio que el inicio de sesión antes de confirmar la transacción.
     // Si hay ambigüedad se revierten también el esquema, el historial y la configuración.
     private static async Task VerificarAccesoAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
-        Institucion registrada, CancellationToken ct)
+        Institucion registrada, bool alta, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            SELECT pacc.codigo_acceso($1) IS DISTINCT FROM $1,
-                   pacc.codigo_acceso($2) IS DISTINCT FROM $1
+            SELECT pacc.codigo_acceso($1) IS DISTINCT FROM $1 OR
+                   -- El código es permanente. No debe impedir la reactivación de un nombre reservado.
+                   ($3 AND EXISTS (SELECT 1 FROM pacc.instituciones_visibles(NULL) i
+                       WHERE i.codigo <> $1 AND
+                          (upper(btrim(i.nombre)) = $1 OR lower(btrim(i.nombre)) = lower($1)))),
+                   pacc.codigo_acceso($2) IS DISTINCT FROM $1 OR
+                   pacc.codigo_acceso(lower($2)) IS DISTINCT FROM $1
             """, conn, tx);
         cmd.Parameters.AddWithValue(registrada.Codigo);
         cmd.Parameters.AddWithValue(registrada.Nombre);
+        cmd.Parameters.AddWithValue(alta);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
         if (reader.GetBoolean(0))
