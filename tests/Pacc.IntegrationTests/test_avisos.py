@@ -1,5 +1,6 @@
 """BE-08-01. El SMTP de ensayo se inicia y detiene sin tocar el servicio del operador."""
 import json
+import re
 import socket
 import subprocess
 import time
@@ -31,6 +32,19 @@ def esperar_rechazo(port, timeout=18):
 
 
 class PreparacionSmtp(unittest.TestCase):
+    def test_solo_repite_el_conflicto_del_puerto_smtp_de_docker(self):
+        case = Avisos()
+        case.port, case.image = 23456, "mailpit"
+        for reason, expected in (
+            ("Bind for 127.0.0.1:23456 failed: port is already allocated", PuertoOcupado),
+            ("listen tcp 127.0.0.1:23456: bind: address already in use", PuertoOcupado),
+            ("Bind for 127.0.0.1:23457 failed: port is already allocated", subprocess.CalledProcessError),
+            ("image unavailable", subprocess.CalledProcessError),
+        ):
+            error = subprocess.CalledProcessError(125, "docker run", stderr=reason)
+            with patch("subprocess.check_output", side_effect=error), self.assertRaises(expected):
+                case.start_mail()
+
     def test_tras_mailpit_no_se_exige_bind_durante_time_wait(self):
         with patch("socket.socket", side_effect=AssertionError("bind inesperado")), patch(
                 "socket.create_connection", side_effect=ConnectionRefusedError()) as connection:
@@ -105,9 +119,19 @@ class Avisos(EscenarioAprobacion):
             return False
 
     def start_mail(self):
-        self.container = subprocess.check_output(["docker", "run", "--rm", "-d",
-            "-p", f"127.0.0.1:{self.port}:1025", "-p", "127.0.0.1::8025", self.image],
-            text=True).strip()
+        address = f"127.0.0.1:{self.port}"
+        try:
+            self.container = subprocess.check_output(["docker", "run", "--rm", "-d",
+                "-p", address + ":1025", "-p", "127.0.0.1::8025", self.image],
+                stderr=subprocess.PIPE, text=True).strip()
+        except subprocess.CalledProcessError as error:
+            # Entre la prueba y docker run otro proceso puede tomar este puerto concreto.
+            detail = (error.stderr or "").lower()
+            if error.returncode == 125 and re.search(rf"{re.escape(address)}(?!\d)", detail) and any(cause in detail for cause in (
+                    "port is already allocated", "address already in use", "only one usage of each socket address")):
+                raise PuertoOcupado(address) from error
+            error.add_note(error.stderr or "No se pudo iniciar el simulador de correo")
+            raise
         address = subprocess.check_output(["docker", "port", self.container, "8025/tcp"], text=True)
         self.ui = int(address.strip().rsplit(":", 1)[1])
         wait_for(self.smtp_ready)
