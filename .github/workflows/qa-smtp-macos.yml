@@ -49,7 +49,7 @@ jobs:
           ln -s "$(brew --prefix)/bin/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
       - name: Iniciar Docker para los servicios desechables
         run: |
-          colima start --vm-type vz --cpu 3 --memory 6 --disk 24
+          colima start --vm-type vz --cpu 2 --memory 3 --disk 24
           docker info --format '{{.ServerVersion}}'
           docker compose version
       - name: Preparar el navegador, la API y el portal
@@ -64,9 +64,12 @@ jobs:
           cd backend
           python -B infra/dev.py init
           dotnet build Pacc.sln -c Release
+          dotnet build-server shutdown
       - name: Rechazo, agotamiento y recuperación con Mailpit
+        id: api
         working-directory: backend
         run: python -B tests/Pacc.IntegrationTests/test_avisos.py -v
       - name: CU-030 y conciliación en PostgreSQL
+        if: ${{ !cancelled() && (steps.api.outcome == 'success' || steps.api.outcome == 'failure') }}
         working-directory: portal
         run: python -B tests/fixtures/cu030.py ../backend

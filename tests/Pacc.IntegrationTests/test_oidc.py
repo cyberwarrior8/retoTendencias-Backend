@@ -152,16 +152,25 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
     params = common | {"response_type": "code", "scope": "openid", "state": state,
                        "code_challenge": challenge, "code_challenge_method": "S256"}
     page = browser.new_page()
+    step, responses = "autorización", []
     try:
+        # Conservar solo códigos HTTP de navegación. Las URLs y los errores del
+        # navegador pueden incluir parámetros de autorización o datos de prueba.
+        page.on("response", lambda response: responses.append(response.status)
+                if response.request.is_navigation_request() else None)
         page.route(CALLBACK + "**", lambda route: route.fulfill(status=200, body="OK"))
-        page.goto(endpoint + "auth?" + urlencode(params))
+        page.goto(endpoint + "auth?" + urlencode(params), wait_until="domcontentloaded")
         if not page.url.startswith(issuer + "/"):
             raise RuntimeError("Emisor inesperado")
+        step = "tema"
         page.locator('main[data-portal="pacc"]').wait_for(timeout=8000)
+        step = "formulario"
         page.locator("#username").fill(username)
         page.locator("#password").fill(password)
+        step = "envío"
         page.locator("#kc-login").click()
         if new_password is not None:
+            step = "cambio de clave"
             page.locator("#password-new").wait_for(timeout=10000)
             if not new_password:
                 return None
@@ -169,6 +178,7 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
             page.locator("#password-confirm").fill(new_password)
             page.locator("#kc-passwd-update-form button.primary").click()
         if second_factor:
+            step = "segundo factor"
             page.locator("#otp").wait_for(timeout=10000)
             code = second_factor()
             if code is None:
@@ -177,10 +187,13 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
                 return None
             page.locator("#otp").fill(code)
             page.locator("#kc-login").click()
+        step = "retorno"
         page.wait_for_url(CALLBACK + "**", timeout=10000)
         redirect = page.url
-    except Exception:
-        raise RuntimeError("Keycloak no completó el inicio de sesión de ensayo") from None
+    except Exception as exc:
+        error = type(exc).__name__
+        raise RuntimeError(f"Keycloak no completó el inicio de sesión de ensayo "
+                           f"({step}, {error}, HTTP {responses[-5:]})") from None
     finally:
         page.close()
     result = parse_qs(urlsplit(redirect).query)
