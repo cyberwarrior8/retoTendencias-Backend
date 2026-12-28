@@ -17981,7 +17981,8 @@
           "pendientePago",
           "cumplimiento",
           "tiempoMedioDias",
-          "lineasPendientesInicio"
+          "lineasPendientesInicio",
+          "importePendienteInicio"
         ],
         "type": "object",
         "properties": {
@@ -18044,6 +18045,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "importePendienteInicio": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

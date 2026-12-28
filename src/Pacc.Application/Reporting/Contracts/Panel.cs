@@ -6,7 +6,7 @@ public sealed record OpcionesReporte(PeriodoReporte[] Periodos, DepartamentoRepo
 public sealed record FiltroPanel(long PeriodoId, long? DepartamentoId, int? Trimestre, string? Moneda, DateTimeOffset? Corte);
 public sealed record Indicadores(string Estado, string? Planificado, string? Ejecutado, string? Desviacion,
     string? PorcentajeEjecucion, string? Variacion, string? PendientePago, string? Cumplimiento, string? TiempoMedioDias,
-    int? LineasPendientesInicio);
+    int? LineasPendientesInicio, string? ImportePendienteInicio);
 public sealed record TrimestrePanel(int Trimestre, Indicadores Total);
 public sealed record DepartamentoPanel(long DepartamentoId, string Nombre, Indicadores Total);
 public sealed record PanelEjecucion(PeriodoReporte Periodo, long? VersionId, DateTimeOffset Corte, long? DepartamentoId,
