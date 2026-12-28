@@ -12,24 +12,43 @@ function paintTheme(value) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
-function initialTheme() {
-  if (query.has("pacc_entrada")) return theme;
-  if (!location.pathname.includes("/login-actions/")) return "light";
+// Las acciones secundarias no leen credenciales. El contexto solo decide la imagen y el tema.
+function appearance() {
+  if (query.has("pacc_entrada")) return { entry: query.get("pacc_entrada"), theme };
+  const action = location.pathname.includes("/login-actions/");
+  const closing = location.pathname.endsWith("/protocol/openid-connect/logout") ||
+    location.pathname.endsWith("/protocol/openid-connect/logout/logout-confirm");
+  if (!action && !closing) return {};
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || "null");
-    if (saved?.expires > Date.now() && (saved.restart || saved.tab === query.get("tab_id")))
-      return saved.context?.theme;
+    if (saved?.expires > Date.now() && (closing || saved.restart || saved.tab === query.get("tab_id")))
+      return saved.context || {};
   } catch { /* El acceso gestiona por separado la disponibilidad del almacenamiento. */ }
-  return "light";
+  return {};
 }
-paintTheme(initialTheme());
+const initial = appearance();
+paintTheme(initial.theme);
 
 document.addEventListener("DOMContentLoaded", () => {
   const byId = id => document.getElementById(id);
   const main = document.querySelector("main");
   const form = byId("kc-form-login");
   if (!form) {
-    if (initialTheme() === "system") system.addEventListener("change", () => paintTheme("system"));
+    if (main?.dataset.portal === "pacc") {
+      const platform = initial.entry === "plataforma";
+      main.dataset.entry = platform ? "platform" : "institution";
+      for (const link of main.querySelectorAll(".portal-return")) {
+        // Solo el origen configurado por el despliegue puede recibir el retorno.
+        link.href = new URL(platform ? "/plataforma" : "/institucion", link.href).href;
+      }
+    }
+    if (initial.theme === "system") system.addEventListener("change", () => paintTheme("system"));
+    document.addEventListener("click", event => {
+      const link = event.target.closest("a[data-once-link]");
+      if (!link) return;
+      if (link.getAttribute("aria-disabled") === "true") event.preventDefault();
+      else link.setAttribute("aria-disabled", "true");
+    });
     return;
   }
   const username = byId("username");

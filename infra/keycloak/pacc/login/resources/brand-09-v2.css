@@ -1,4 +1,4 @@
-.access-scene .brand, #kc-header-wrapper.pacc-brand {
+.access-scene .brand {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -9,8 +9,7 @@
   border-radius: 14px;
   vertical-align: top;
 }
-#kc-header-wrapper.pacc-brand { margin-inline: auto; }
-.brand img, .pacc-brand img {
+.brand img {
   display: block;
   width: 64px;
   height: 64px;
@@ -18,7 +17,7 @@
   background: white;
   forced-color-adjust: none;
 }
-.brand .brand-name, .pacc-brand .brand-name { padding: 8px 12px; }
+.brand .brand-name { padding: 8px 12px; }
 @media (max-width: 800px) {
-  .brand img, .pacc-brand img { width: 48px; height: 48px; }
+  .brand img { width: 48px; height: 48px; }
 }

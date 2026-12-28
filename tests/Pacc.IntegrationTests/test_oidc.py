@@ -221,6 +221,9 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
         if second_factor:
             step = "segundo factor"
             page.locator("#otp").wait_for(timeout=10000)
+            if (page.locator("html").get_attribute("lang") != "es"
+                    or page.locator("main.access .identity-step #otp").count() != 1):
+                raise AssertionError("Segundo factor fuera del tema de PACC")
             code = second_factor()
             if code is None:
                 if page.url.startswith(callback):
@@ -263,7 +266,7 @@ class Oidc(unittest.TestCase):
                 self.assertEqual(response.code, 404)
 
     def test_session(self):
-        passwords = {k: secrets.token_hex(24) for k in ("USER_A", "USER_B", "ADMIN_A")}
+        passwords = {k: secrets.token_hex(24) for k in ("USER_A", "USER_B", "ADMIN_A", "PLATFORM")}
         dev.LOCAL.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as temp:
             folder = Path(temp)
@@ -272,6 +275,7 @@ class Oidc(unittest.TestCase):
                     database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 self.apariencia(browser, issuer)
+                self.conflicto(browser, issuer, passwords)
                 members = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf-8"))
                 members["emisor"] = issuer
                 grants = folder / "membresias.json"
@@ -415,10 +419,15 @@ class Oidc(unittest.TestCase):
                     page.wait_for_function("document.documentElement.dataset.theme === 'light'", timeout=3000)
                 self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"),
                                  "dark" if theme == "dark" else "light")
-            # Una apertura incompleta del acceso muestra el error heredado con la misma marca.
+            # Una solicitud incompleta también debe usar el diseño y la recuperación del portal.
             error_page = page.goto(issuer + "/protocol/openid-connect/auth")
             self.assertEqual(error_page.status, 400)
             page.locator("#kc-error-message").wait_for(timeout=5000)
+            self.assertEqual(page.locator("html").get_attribute("lang"), "es")
+            self.assertIn("No se pudo completar el acceso", page.locator("h1").inner_text())
+            self.assertEqual(page.locator("main.access .access-scene").count(), 1)
+            self.assertEqual(page.locator("#keycloak-bg, #kc-header-wrapper").count(), 0)
+            self.assertEqual(page.locator(".portal-return").inner_text(), "Volver al acceso")
             brand = page.get_by_role("img", name="PACC", exact=True)
             brand.wait_for(timeout=5000)
             self.assertIn("PACC", page.title())
@@ -428,10 +437,51 @@ class Oidc(unittest.TestCase):
             self.assertEqual(brand.evaluate("img => [img.width, img.height]"), [48, 48])
             page.route("**/brand/pacc-09-v2-128.png", lambda route: route.abort())
             page.reload()
-            page.locator("#kc-header-wrapper .brand-name").wait_for(timeout=5000)
-            self.assertEqual(page.locator("#kc-header-wrapper").inner_text(), "PACC")
+            page.locator(".access-scene .brand-name").wait_for(timeout=5000)
+            self.assertEqual(page.locator(".access-scene .brand").inner_text(), "PACC")
         finally:
             page.close()
+
+    def conflicto(self, browser, issuer, passwords):
+        # Dos formularios abiertos antes del primer acceso reproducen el cambio de identidad en otra pestaña.
+        context = browser.new_context(viewport={"width": 320, "height": 760})
+        try:
+            def abrir(plataforma):
+                page = context.new_page()
+                params = {"client_id": CLIENT, "redirect_uri": RETORNOS[issuer], "response_type": "code",
+                          "scope": "openid", "prompt": "login", "state": secrets.token_urlsafe(32),
+                          "code_challenge": secrets.token_urlsafe(32), "code_challenge_method": "S256"}
+                if plataforma:
+                    params.update(pacc_entrada="plataforma", pacc_tema="dark")
+                page.goto(issuer + "/protocol/openid-connect/auth?" + urlencode(params))
+                return page
+
+            def iniciar(page, name, key):
+                page.locator("#username").fill(name, timeout=5000)
+                page.locator("#password").fill(passwords[key])
+                page.locator("#kc-login").click()
+
+            first = abrir(False)
+            second = abrir(True)
+            iniciar(first, "planificador-a", "USER_A")
+            first.wait_for_url(RETORNOS[issuer] + "**", timeout=6000)
+            iniciar(second, "plataforma", "PLATFORM")
+            for selector, title in [("#previous-session", "Hay otra sesión abierta"),
+                                    ("#kc-logout", "Cerrar sesión"),
+                                    ("#kc-info-message", "Estado del acceso")]:
+                second.locator(selector).wait_for(timeout=6000)
+                second.wait_for_load_state("load")
+                self.assertEqual(second.locator("h1").inner_text(), title)
+                self.assertEqual(second.locator("main.access").get_attribute("data-entry"), "platform")
+                self.assertEqual(second.locator("html").get_attribute("data-theme"), "dark")
+                self.assertEqual(second.locator(".portal-return").get_attribute("href"), ORIGIN + "/plataforma")
+                self.assertTrue(second.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertNotIn("planificador-a", second.locator("body").inner_text())
+                if selector != "#kc-info-message":
+                    second.locator(selector).click()
+            self.assertIn("sesión", second.locator("#kc-info-message").inner_text())
+        finally:
+            context.close()
 
     def seleccion(self, base, issuer, token):
         directory = "/api/v1/acceso/institucion"
