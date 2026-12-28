@@ -53,7 +53,7 @@ def build_realm(values):
     realm = {
         "realm": "pacc", "loginTheme": "pacc", "emailTheme": "pacc", "enabled": True, "sslRequired": "external",
         "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False, "passwordPolicy": "passwordHistory(1)",
-        "ssoSessionIdleTimeout": 4 * 60 * 60,
+        "ssoSessionIdleTimeout": 15 * 60,
         "ssoSessionMaxLifespan": 8 * 60 * 60,
         "clients": [{"clientId": "pacc-spa", "publicClient": True,
                      "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
