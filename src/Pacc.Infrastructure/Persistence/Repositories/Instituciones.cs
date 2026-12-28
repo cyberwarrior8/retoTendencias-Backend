@@ -101,6 +101,8 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
                 "PI002" => new FalloOperacion(409, "ESTADO_SIN_CAMBIO", "activa", "El estado ya está aplicado."),
                 "PI003" => new FalloOperacion(422, "CODIGO_INMUTABLE", "codigo", "Conserve el código original."),
                 "PI004" => new FalloOperacion(409, "EJERCICIO_INCOMPATIBLE", "moneda", "Conserve la moneda del ejercicio."),
+                "PI005" => new FalloOperacion(409, "MONEDA_CATALOGO_INCOMPATIBLE", "moneda",
+                    "El catálogo ya contiene precios en otra moneda. Conserve la moneda actual."),
                 "P0002" => new FalloOperacion(404),
                 _ => error
             };

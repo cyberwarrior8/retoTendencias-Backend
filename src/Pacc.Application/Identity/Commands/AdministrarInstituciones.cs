@@ -8,6 +8,9 @@ namespace Pacc.Application.Identity.Commands;
 
 public sealed class AdministrarInstituciones(IInstituciones repository)
 {
+    // DEC-04. Sin conversión implícita entre los importes de dos ejercicios.
+    public static IReadOnlyList<string> Monedas { get; } = Array.AsReadOnly(new[] { "DOP", "USD" });
+
     public Task<Institucion[]> ListarAsync(SesionAutorizada actor, CancellationToken ct)
     {
         Autorizar(actor, "instituciones.consultar", null);
@@ -44,8 +47,8 @@ public sealed class AdministrarInstituciones(IInstituciones repository)
             throw Invalido("dominio", "Indique el dominio sin esquema ni puerto.");
         if (normal.Anio is < 1 or > 9999)
             throw Invalido("anio", "Indique un ejercicio válido.");
-        if (!Regex.IsMatch(normal.Moneda, @"\A[A-Z]{3}\z"))
-            throw Invalido("moneda", "Use tres letras para la moneda.");
+        if (!Monedas.Contains(normal.Moneda))
+            throw Invalido("moneda", "Seleccione una moneda admitida para el ejercicio.");
         if (normal.Parametros is null || normal.Parametros.Count > 50 ||
             normal.Parametros.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Key.Length > 64 ||
                 p.Key.Any(char.IsControl) || p.Value.ToString().Length > 500 ||
