@@ -59,7 +59,85 @@ class Instituciones(unittest.TestCase):
                                    for user, key in accounts.items()}
                     self.check_flow(db)
                     self.primer_administrador(db, browser, issuer)
+                    self.acceso_univoco(db)
                     browser.close()
+
+    def acceso_univoco(self, db):
+        platform = "plataforma"
+
+        def create(code, name, domain):
+            return {"codigo": code, "nombre": name, "dominio": domain + ".example.invalid",
+                    "anio": 2026, "moneda": "DOP", "parametros": {}, "logoPng": None}
+
+        def lookup(value):
+            req = Request(self.base + "/api/v1/acceso/institucion", method="POST",
+                          data=json.dumps({"institucion": value}).encode(), headers={"Content-Type": "application/json"})
+            with dev.HTTP.open(req, timeout=10) as res:
+                return json.load(res)
+
+        def conflict(field, data, path=ROUTE, user=platform):
+            problem = self.request(user, 409, path, "POST" if path == ROUTE else "PUT", data)
+            self.assertEqual(problem["code"], "ACCESO_AMBIGUO")
+            self.assertEqual(list(problem["errors"]), [field])
+            self.assertNotIn("centro.example.invalid", json.dumps(problem))
+
+        def counts():
+            return db.sql("""SELECT count(*) FROM pacc.institucion;
+                SELECT count(*) FROM pacc.configuracion;
+                SELECT count(*) FROM pacc.historial_institucion;
+                SELECT count(*) FROM pacc.evento_auditoria WHERE entidad='institucion';
+                SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'institucion_%'""")
+
+        first = create("CENTRO", "Centro de formación", "centro")
+        first_id = self.request(platform, 201, ROUTE, "POST", first)["tenantId"]
+        path = f"{ROUTE}/{first_id}"
+        self.assertEqual(lookup(" centro "), {"codigo": "CENTRO"})
+        before = counts()
+        next_data = create("OTRA", "  cEntRO ", "otra")
+        conflict("nombre", next_data)
+        conflict("nombre", next_data | {"nombre": " Centro de FORMACIÓN "})
+        self.assertEqual(counts(), before)
+        self.assertEqual(lookup("CENTRO"), {"codigo": "CENTRO"})
+        self.assertEqual(lookup(" Centro de formación "), {"codigo": "CENTRO"})
+        self.assertEqual(lookup("OTRA"), {"codigo": None})
+
+        other = next_data | {"nombre": "Norte"}
+        other_id = self.request(platform, 201, ROUTE, "POST", other)["tenantId"]
+        other_path = f"{ROUTE}/{other_id}"
+        before = counts()
+        conflict("codigo", create(" norte ", "Región", "reg"))
+        conflict("nombre", next_data | {"revisionEsperada": 1}, other_path)
+        self.assertEqual(counts(), before)
+        self.assertEqual(lookup("norte"), {"codigo": "OTRA"})
+        self.assertEqual(self.request(platform, 200, other_path)["revision"], 1)
+
+        # Un nombre se puede reutilizar mientras la otra institución está inactiva.
+        self.request(platform, 200, path + "/estado", "PUT", {"activa": False, "revisionEsperada": 1})
+        self.request(platform, 200, other_path, "PUT", next_data | {"revisionEsperada": 1})
+        enable = {"activa": True, "revisionEsperada": 2}
+        before = counts()
+        conflict("codigo", enable, path + "/estado")
+        self.assertEqual(counts(), before)
+        self.assertFalse(self.request(platform, 200, path)["activa"])
+        self.assertEqual(lookup("centro"), {"codigo": "OTRA"})
+        self.request(platform, 200, other_path, "PUT", other | {"revisionEsperada": 2})
+        self.request(platform, 200, path + "/estado", "PUT", enable)
+        self.assertEqual(lookup("centro"), {"codigo": "CENTRO"})
+        self.assertEqual(lookup("otra"), {"codigo": "OTRA"})
+
+        # Dos ediciones de filas diferentes compiten por el mismo nombre de entrada.
+        def edit(pair):
+            url, data = pair
+            return self.request(platform, (200, 409), url, "PUT",
+                                data | {"nombre": "Distrito", "revisionEsperada": 3})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(edit, [(path, first), (other_path, other)]))
+        [winner] = [r for r in results if r.get("revision") == 4]
+        self.assertEqual(sum(r.get("code") == "ACCESO_AMBIGUO" for r in results), 1)
+        self.assertEqual(lookup("Distrito"), {"codigo": winner["codigo"]})
+        self.assertEqual([r["tenantId"] for r in self.request("admin-a", 200)], [101])
+        self.request("admin-a", 404, path)
 
     def primer_administrador(self, db, browser, issuer):
         platform = "plataforma"
@@ -189,8 +267,9 @@ class Instituciones(unittest.TestCase):
         self.assertIn(legacy, self.request(platform, 200))
         self.request(admin, 404, ROUTE + "/" + str(created["tenantId"]))
 
-        edit = payload | {"codigo": "A", "dominio": "otro.example.invalid", "revisionEsperada": 1}
+        edit = payload | {"codigo": "A", "nombre": "Nueva A", "dominio": "otro.example.invalid", "revisionEsperada": 1}
         for patch, status, code in [
+                ({"nombre": "  nueVa  "}, 409, "ACCESO_AMBIGUO"),
                 ({"dominio": "https://invalido"}, 422, "ENTRADA_INVALIDA"),
                 ({"dominio": "b.example.invalid"}, 409, "DOMINIO_OCUPADO"),
                 ({"dominio": "c.example.invalid"}, 409, "DOMINIO_OCUPADO"),
@@ -218,7 +297,7 @@ class Instituciones(unittest.TestCase):
         updated = self.request(admin, 200, own, "PUT", edit | {"anio": 2027, "moneda": "USD"})
         self.assertEqual(updated["revision"], 2)
         self.assertEqual(updated["moneda"], "USD")
-        self.assertEqual(self.request(admin, 200, SESSION)["institucion"], "Nueva")
+        self.assertEqual(self.request(admin, 200, SESSION)["institucion"], "Nueva A")
         self.assertEqual(self.request(admin, 409, own, "PUT", edit)["code"], "REVISION_OBSOLETA")
         inactive = self.request(admin, 200, own + "/estado", "PUT", {"activa": False, "revisionEsperada": 2})
         self.assertFalse(inactive["activa"])
