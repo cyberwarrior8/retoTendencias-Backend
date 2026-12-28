@@ -4,8 +4,8 @@ SELECT set_config('pacc.tenant_id','0',true) AS ambito_demo, set_config('pacc.ip
 INSERT INTO pacc.usuario (tenant_id,nombre,correo,departamento_id,emisor,cuenta,sujeto,estado,resultado,actor)
 SELECT tenant_id,nombre,cuenta || '@example.invalid',departamento_id,'demo',cuenta,sujeto,'activo','ALTA_DEMO','demo'
 FROM (VALUES
-    (101,'Planificador A',11,'planificador-a','00000000-0000-4000-8000-000000000101'),
-    (202,'Planificador B',22,'planificador-b','00000000-0000-4000-8000-000000000202')
+    (101,'Lucía Tejada',11,'planificador-a','00000000-0000-4000-8000-000000000101'),
+    (202,'Rafael Pardo',22,'planificador-b','00000000-0000-4000-8000-000000000202')
 ) AS demo(tenant_id,nombre,departamento_id,cuenta,sujeto)
 WHERE EXISTS (SELECT FROM pacc.organizacion o WHERE o.tenant_id=demo.tenant_id
     AND o.nodo_id=demo.departamento_id AND o.tipo='departamento' AND o.activa);
