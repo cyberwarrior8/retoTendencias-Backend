@@ -84,7 +84,7 @@ public sealed class ConsultarPanel(IReportes reportes)
     {
         private bool hayDatos;
         private int pendientesInicio;
-        private decimal plan, ejecutado, pendiente;
+        private decimal plan, ejecutado, pendiente, importePendienteInicio;
         private long ordenes, cumplidas, recibidas, dias;
 
         public void Sumar(HechoReporte hecho, ILookup<long, HechoReporte> recepciones, ILookup<long, HechoReporte> pagos)
@@ -95,7 +95,10 @@ public sealed class ConsultarPanel(IReportes reportes)
                 case "plan":
                     plan += hecho.Importe;
                     if (hecho.PendienteInicio)
+                    {
                         pendientesInicio++;
+                        importePendienteInicio += hecho.Importe;
+                    }
                     break;
                 case "pago":
                     ejecutado += hecho.Importe;
@@ -117,10 +120,11 @@ public sealed class ConsultarPanel(IReportes reportes)
         }
 
         public Indicadores Resultado() => !hayDatos
-            ? new("sin_datos", null, null, null, null, null, null, null, null, null)
+            ? new("sin_datos", null, null, null, null, null, null, null, null, null, null)
             : new("con_datos", Texto(plan), Texto(ejecutado), Texto(ejecutado - plan),
                 Cociente(ejecutado * 100, plan), Cociente((ejecutado - plan) * 100, plan),
-                Texto(pendiente), Cociente(cumplidas * 100m, ordenes), Cociente(dias, recibidas), pendientesInicio);
+                Texto(pendiente), Cociente(cumplidas * 100m, ordenes), Cociente(dias, recibidas), pendientesInicio,
+                Texto(importePendienteInicio));
 
         private static string? Cociente(decimal suma, decimal baseCalculo) => baseCalculo == 0 ? null : Texto(suma / baseCalculo);
         private static string Texto(decimal valor) =>
