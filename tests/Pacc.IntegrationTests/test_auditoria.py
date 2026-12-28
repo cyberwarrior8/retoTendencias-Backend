@@ -33,8 +33,13 @@ class Auditoria(EscenarioAprobacion):
                      if e["entidad"] == "periodo" and e["clave"] == key]
         self.assertEqual((created["accion"], created["posterior"]["valores"]["estado"]), ("crear", "programado"))
         today = db.sql("SELECT (clock_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date")
+        # El ejercicio del borrador ya tiene una ventana anual. Auditar otra del año siguiente.
+        year = int(today[:4]) + 1
+        db.sql(f"""INSERT INTO pacc.ejercicio(tenant_id,anio,moneda) VALUES(101,{year},'DOP')
+                   ON CONFLICT (tenant_id,anio) DO NOTHING""")
+        exercise = int(db.sql(f"SELECT ejercicio_id FROM pacc.ejercicio WHERE tenant_id=101 AND anio={year}"))
         one = self.request(ADMIN, 201, periods, "POST", {
-            "ejercicioId": self.draft["ejercicioId"], "desde": today, "hasta": today})
+            "ejercicioId": exercise, "desde": today, "hasta": today})
         key = str(one["periodoId"])
         self.request(ADMIN, 200, periods + "/" + key + "/estado", "PUT",
                      {"accion": "suspender", "revisionEsperada": 1, "motivo": "Revisión reservada"})
