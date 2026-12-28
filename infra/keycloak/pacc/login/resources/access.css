@@ -100,6 +100,7 @@ button.primary:hover { background: var(--fill-hover); }
   background: var(--surface);
 }
 .access-scene {
+  container: illustration / inline-size;
   background: #dfedff url("institution.svg") center bottom / cover no-repeat;
   color: #0c345d;
   padding: clamp(24px, 5vw, 80px);
@@ -113,6 +114,9 @@ button.primary:hover { background: var(--fill-hover); }
   margin: clamp(32px, 6vh, 80px) 0 0;
   letter-spacing: -.045em;
   font-weight: 630;
+}
+@container illustration (max-width: 20rem) {
+  .access-scene p { display: none; }
 }
 .access-body {
   display: grid;
