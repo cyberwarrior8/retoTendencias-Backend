@@ -3,6 +3,7 @@ from decimal import Decimal
 import unittest
 
 from escenario_aprobacion import A, ADMIN, B, DIRECTOR, OTRO, PRESUPUESTO
+from local_db import database, migrate
 from escenario_compras import COMPRAS, SEGUNDO, LINEAS, MODALIDADES, EscenarioCompras, compra
 from test_auditoria import AUDIT
 from test_cabeceras import ROOT, operation
@@ -13,6 +14,26 @@ from test_lineas import PAPER
 class Procesos(EscenarioCompras):
     def test_procesos(self):
         self.ejecutar("031_procesos", self.check_flow)
+
+    def test_preparacion_demo_srs(self):
+        with database(srs=True) as db:
+            vigentes = """SELECT tenant_id, string_agg(codigo, ',' ORDER BY codigo COLLATE "C")
+                FROM pacc.modalidad_compra
+                WHERE tenant_id IN (101,202)
+                    AND (statement_timestamp() AT TIME ZONE 'America/Santo_Domingo')::date
+                        BETWEEN desde AND coalesce(hasta, 'infinity'::date)
+                GROUP BY tenant_id ORDER BY tenant_id"""
+            expected = "101|CD,CM,CP,EX,LPI,LPN,SO\n202|CD,CM,CP,EX,LPI,LPN,SO"
+            self.assertEqual(db.sql(vigentes), expected)
+            registro = "SELECT count(*) FROM pacc_dev.migracion WHERE archivo='demo-modalidades-srs'"
+            self.assertEqual(db.sql(registro), "1")
+            registros = "SELECT count(*) FROM pacc.modalidad_compra WHERE tenant_id IN (101,202)"
+            self.assertEqual(db.sql(registros), "18")
+
+            migrate.prepare_db(db.command, srs=True)
+            self.assertEqual(db.sql(vigentes), expected)
+            self.assertEqual(db.sql(registro), "1")
+            self.assertEqual(db.sql(registros), "18")
 
     def check_flow(self, db):
         self.assertEqual(self.lineas(), [])

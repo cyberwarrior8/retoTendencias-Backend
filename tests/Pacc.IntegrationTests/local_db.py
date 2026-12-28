@@ -55,7 +55,7 @@ class TestDatabase:
 
 
 @contextmanager
-def database():
+def database(*, srs=False):
     # Aplicar a los ensayos la misma capacidad de bloqueos que al servicio local.
     model = subprocess.check_output(dev.COMPOSE + ["config", "--no-interpolate", "--format", "json"],
                                     cwd=ROOT)
@@ -76,7 +76,7 @@ def database():
             time.sleep(1)
         else:
             raise RuntimeError("PostgreSQL no inició")
-        migrate.prepare_db(db.command)
+        migrate.prepare_db(db.command, srs=srs)
         yield db
     finally:
         subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
