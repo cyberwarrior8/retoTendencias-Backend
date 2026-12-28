@@ -144,6 +144,8 @@ class Controls(unittest.TestCase):
             page.wait_for_load_state("load")
             self.assertEqual(page.locator("h1").inner_text(), "Configurar la verificación en dos pasos")
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            self.assertEqual(page.locator("#userLabel").get_attribute("placeholder"), "Ej. Teléfono de trabajo")
+            self.assertNotIn("Indica un nombre que te ayude", page.locator("main").inner_text())
             for field in ("totp", "userLabel"):
                 self.assertEqual(page.locator("#" + field).evaluate("el => el.labels.length"), 1)
         finally:
