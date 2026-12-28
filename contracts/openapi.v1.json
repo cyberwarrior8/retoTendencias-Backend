@@ -174,6 +174,55 @@
         ]
       }
     },
+    "/api/v1/sesion/cerrar": {
+      "post": {
+        "tags": [
+          "Pacc.Api"
+        ],
+        "summary": "Cerrar únicamente la sesión actual y bloquear su acceso a los servicios",
+        "operationId": "CerrarSesion",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiProblem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PaccOidc": []
+          }
+        ]
+      }
+    },
     "/api/v1/sesion": {
       "get": {
         "tags": [

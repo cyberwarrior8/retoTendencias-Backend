@@ -1,12 +1,14 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Pacc.Application.Identity.Contracts;
 using Pacc.Application.Identity.Ports;
+using Pacc.Infrastructure.Identity;
 
 namespace Pacc.Api.Auth;
 
 internal sealed class RequiereSesion : IAuthorizationRequirement { }
 
-internal sealed class VerificarSesion(IMembresias membresias, IInstituciones instituciones)
+internal sealed class VerificarSesion(IMembresias membresias, IInstituciones instituciones, Cierres cierres)
     : AuthorizationHandler<RequiereSesion>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, RequiereSesion requirement)
@@ -14,7 +16,8 @@ internal sealed class VerificarSesion(IMembresias membresias, IInstituciones ins
         if (context.Resource is not HttpContext http || context.User.Identity?.IsAuthenticated != true ||
             context.User.FindFirst("iss")?.Value is not string issuer ||
             context.User.FindFirst("sub")?.Value is not string subject ||
-            !long.TryParse(context.User.FindFirst("iat")?.Value, out var emitido))
+            !long.TryParse(context.User.FindFirst("iat")?.Value, out var emitido) ||
+            context.User.IdSesion() is not string sid || await cierres.BloqueadaAsync(issuer, sid, http.RequestAborted))
             return;
 
         var session = await membresias.ConsultarAsync(issuer, subject, emitido, http.RequestAborted);
@@ -34,6 +37,10 @@ internal sealed class VerificarSesion(IMembresias membresias, IInstituciones ins
 
 internal static class SesionActual
 {
+    internal static string? IdSesion(this ClaimsPrincipal usuario) =>
+        usuario.FindAll("sid").ToArray() is [var claim] && claim.Value is { Length: > 0 and <= 255 } sid
+            && sid.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? sid : null;
+
     internal static SesionAutorizada Sesion(this HttpContext http) =>
         http.Items[typeof(SesionAutorizada)] as SesionAutorizada
         ?? throw new InvalidOperationException("La ruta requiere una sesión institucional.");

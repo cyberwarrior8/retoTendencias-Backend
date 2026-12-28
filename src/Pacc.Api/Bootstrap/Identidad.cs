@@ -84,12 +84,13 @@ internal static class Identidad
                 var user = ctx.Principal!;
                 if (user.FindFirst("iss")?.Value != issuer ||
                     user.FindFirst("azp")?.Value != client ||
-                    user.FindFirst("typ")?.Value != "Bearer" ||
+                    user.FindFirst("typ")?.Value != "Bearer" || user.IdSesion() is null ||
                     string.IsNullOrWhiteSpace(user.FindFirst("sub")?.Value))
                     ctx.Fail("Token de acceso incompatible.");
                 return Task.CompletedTask;
             };
         });
+        builder.Services.AddScoped<Cierres>();
         builder.Services.AddScoped<AccesoInstitucional>();
         builder.Services.AddSingleton<SeleccionesAcceso>();
         builder.Services.AddRateLimiter(options =>
@@ -116,9 +117,10 @@ internal static class Identidad
                 sp.GetRequiredService<IProveedorIdentidad>()));
             builder.Services.AddHttpClient("usuarios-idp").RemoveAllLoggers()
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-            builder.Services.AddScoped<IProveedorIdentidad>(sp =>
+            builder.Services.AddScoped(sp =>
                 new KeycloakUsuarios(sp.GetRequiredService<IHttpClientFactory>().CreateClient("usuarios-idp"),
                     issuer ?? "", options["UsersSecret"], local));
+            builder.Services.AddScoped<IProveedorIdentidad>(sp => sp.GetRequiredService<KeycloakUsuarios>());
         }
         builder.Services.AddScoped<IAuthorizationHandler, VerificarSesion>();
         builder.Services.AddAuthorizationBuilder().SetDefaultPolicy(
@@ -174,6 +176,24 @@ internal static class Identidad
         }).RequireAuthorization().WithName("RecuperarSeleccion")
           .WithSummary("Comprobar la selección temporal contra la membresía autenticada")
           .Produces<ResultadoAcceso>().Produces<ApiProblem>(401).Produces<ApiProblem>(403).Produces<ApiProblem>(503);
+
+        // Única excepción a la comprobación de membresía. Tras bloquear el acceso,
+        // el mismo JWT firmado y vigente permite reintentar solo su propio cierre.
+        app.MapPost(Path + "/cerrar", async Task<IResult> (HttpContext http, Cierres cierres,
+            KeycloakUsuarios proveedor, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (http.Request.QueryString.HasValue || http.Request.ContentLength is > 0 ||
+                http.Request.Headers.ContainsKey("Transfer-Encoding"))
+                return ApiProblem.Result(http, 400);
+            var sid = http.User.IdSesion()!;
+            await cierres.BloquearAsync(http.User.FindFirst("iss")!.Value, sid, ct);
+            return await proveedor.CerrarSesionAsync(sid, http.User.FindFirst("sub")!.Value, ct)
+                ? Results.NoContent() : ApiProblem.Result(http, 503);
+        }).RequireAuthorization(policy => policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser())
+          .WithName("CerrarSesion")
+          .WithSummary("Cerrar únicamente la sesión actual y bloquear su acceso a los servicios")
+          .Produces(204).Produces<ApiProblem>(400).Produces<ApiProblem>(401).Produces<ApiProblem>(503);
 
         var requiereEntrada = app.Configuration["GatewayKey"] is not null;
         app.MapGet(Path, async Task<IResult> (HttpContext http, AccesoInstitucional acceso,
