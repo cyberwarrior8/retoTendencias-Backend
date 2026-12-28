@@ -19,7 +19,8 @@
     <section class="access-body">
       <div class="access-panel">
         <h1>Acceso a PACC</h1>
-        <p id="description">Ingresa con tu cuenta.</p>
+        <p id="description">Si el formulario no aparece, recarga la página o vuelve al portal.</p>
+        <noscript>Activa JavaScript para continuar con el acceso.</noscript>
         <#if message?has_content>
           <p role="alert"><#if message.type == 'error'>No se pudo iniciar sesión. Comprueba tus datos o contacta con el administrador.<#elseif usernameHidden??>Confirma tu cuenta para continuar.<#else>${kcSanitize(message.summary)?no_esc}</#if></p>
         </#if>
@@ -63,7 +64,6 @@
           <button id="kc-login" class="primary" type="submit" name="login" disabled>Iniciar sesión
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
           </button>
-          <noscript>Activa JavaScript para continuar con el acceso.</noscript>
         </form>
       </div>
     </section>
