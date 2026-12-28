@@ -39,6 +39,30 @@ class Indicadores(EscenarioReportes):
     def test_dos_lineas(self):
         self.ejecutar("037_reportes", self.dos_lineas)
 
+    def test_inicio_sin_pago(self):
+        self.ejecutar("037_reportes", self.inicio_sin_pago)
+
+    def inicio_sin_pago(self, db):
+        self.muestra(db)
+        rows = self.lineas()
+        self.assertEqual((len(rows), sum(r["elegible"] for r in rows)), (7, 4))
+        self.assertCountEqual([r["bloqueo"] for r in rows], [None] * 4 + ["PROCESO_ACTIVO"] * 3)
+        before = self.panel()
+        self.assertEqual(before["total"], TOTAL)
+        saldo = balances(db)
+        libre = self.oficina(rows, trimestre=2)
+        self.assertTrue(libre["elegible"])
+        self.iniciar(compra(libre))
+        rows = self.lineas()
+        self.assertEqual((len(rows), sum(r["elegible"] for r in rows)), (7, 3))
+        self.assertCountEqual([r["bloqueo"] for r in rows], [None] * 3 + ["PROCESO_ACTIVO"] * 4)
+        self.assertEqual(self.panel()["total"], TOTAL | {"lineasPendientesInicio": 3})
+        self.assertEqual(self.panel(CONSULTOR)["total"], D11 | {"lineasPendientesInicio": 3})
+        self.assertEqual(self.panel(trimestre=2)["total"], TRIMESTRES[2] | {"lineasPendientesInicio": 0})
+        self.assertEqual(self.panel(departamentoId=12)["total"], D12)
+        self.assertEqual(self.panel(corte=before["corte"]), before)
+        self.assertEqual(balances(db), saldo)
+
     def dos_lineas(self, db):
         self.aprobar_presupuesto(self.aprobar_area(11, PAPER))
         version = self.consolidar(self.nueva())["version"]
