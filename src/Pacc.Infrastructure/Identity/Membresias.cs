@@ -25,15 +25,16 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
             return await db.EjecutarAsync<SesionAutorizada?>(cuenta.TenantId, async (c, tx, token) =>
             {
                 await using var validar = new NpgsqlCommand("""
-                    SELECT 1 FROM pacc.organizacion
+                    SELECT codigo || ' - ' || nombre FROM pacc.organizacion
                     WHERE tenant_id=$1 AND nodo_id=$2 AND tipo='departamento' AND activa
                     """, c, tx);
                 validar.Parameters.AddWithValue(cuenta.TenantId);
                 validar.Parameters.AddWithValue(nodo);
-                if (await validar.ExecuteScalarAsync(token) is null)
+                if (await validar.ExecuteScalarAsync(token) is not string nombre)
                     return null;
                 return cuenta with
                 {
+                    Departamento = nombre,
                     Permisos = cuenta.Permisos.Where(p =>
                         p is "sesion.consultar" or "usuarios.consultar" or "usuarios.administrar").ToArray()
                 };
@@ -73,7 +74,10 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
             activar.Parameters.AddWithValue(emitido);
             await activar.ExecuteNonQueryAsync(token);
             await using var cmd = new NpgsqlCommand("""
-                SELECT u.departamento_id,u.rol,u.permisos,r.ambito FROM pacc.usuario u
+                SELECT u.departamento_id,u.rol,u.permisos,r.ambito,d.codigo || ' - ' || d.nombre
+                FROM pacc.usuario u
+                LEFT JOIN pacc.organizacion d ON d.tenant_id=u.tenant_id AND d.nodo_id=u.departamento_id
+                    AND d.tipo='departamento'
                 JOIN pacc.rol_delegable r ON r.rol=u.rol AND u.permisos <@ r.permisos
                 WHERE u.tenant_id=$1 AND u.emisor=$2 AND u.sujeto=$3 AND u.revocado_hasta < $4 AND u.estado='activo'
                 """, c, tx);
@@ -86,7 +90,10 @@ public sealed class Membresias(MembresiasJson directorio, BaseInstitucional db, 
                 return null;
             long? departamento = acceso.GetString(3) == "institucion" ? null : acceso.GetInt64(0);
             return new SesionAutorizada(sujeto, tenant.Value, "", acceso.GetString(1), departamento,
-                ["sesion.consultar", .. acceso.GetFieldValue<string[]>(2)]);
+                ["sesion.consultar", .. acceso.GetFieldValue<string[]>(2)])
+            {
+                Departamento = departamento is null || acceso.IsDBNull(4) ? null : acceso.GetString(4)
+            };
         }, ct);
     }
 

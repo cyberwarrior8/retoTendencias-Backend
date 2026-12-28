@@ -19,9 +19,10 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
                         SELECT sum(l.importe_anual)::text FROM pacc.linea_requerimiento l
                         WHERE (l.tenant_id,l.ejercicio_id,l.requerimiento_id,l.revision)
                             =(p.tenant_id,p.ejercicio_id,r.requerimiento_id,h.revision)
-                    ) END
+                    ) END,d.codigo || ' - ' || d.nombre
                 FROM pacc.periodo p JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
                 LEFT JOIN pacc.requerimiento r USING (tenant_id,ejercicio_id,periodo_id)
+                LEFT JOIN pacc.organizacion d ON d.tenant_id=r.tenant_id AND d.nodo_id=r.departamento_id AND d.tipo='departamento'
                 LEFT JOIN LATERAL (
                     SELECT v.revision,v.estado,v.numero_lineas FROM pacc.revision_requerimiento v
                     WHERE (v.tenant_id,v.ejercicio_id,v.requerimiento_id)
@@ -41,7 +42,8 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
             {
                 if (!rows.IsDBNull(6))
                     solicitudes.Add(new CandidatoPlan(rows.GetString(4), rows.GetInt64(5), rows.GetInt64(6),
-                        rows.GetString(7), rows.GetInt32(8), !rows.IsDBNull(9), rows.IsDBNull(9) ? null : rows.GetString(9)));
+                        rows.GetString(7), rows.GetInt32(8), !rows.IsDBNull(9), rows.IsDBNull(9) ? null : rows.GetString(9))
+                    { Departamento = rows.IsDBNull(10) ? null : rows.GetString(10) });
             }
             while (await rows.ReadAsync(token));
             return resultado with { Requerimientos = solicitudes.ToArray() };
@@ -158,8 +160,12 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
             SELECT g.grupo_id,g.departamento_id,g.codigo_unspsc,g.rubro,g.trimestre,
                 g.codigo_unidad,g.codigo_auxiliar,g.moneda,g.importe::text,
                 o.requerimiento_id,o.linea_id,o.revision,o.codigo_insumo,o.revision_insumo,
-                o.proyecto_id,o.fuente_id,o.cantidad::text,o.precio_unitario::text,o.importe::text
+                o.proyecto_id,o.fuente_id,o.cantidad::text,o.precio_unitario::text,o.importe::text,
+                d.codigo || ' - ' || d.nombre,pr.codigo || ' - ' || pr.nombre,f.codigo || ' - ' || f.nombre
             FROM pacc.grupo_plan g JOIN pacc.procedencia_plan o USING (tenant_id,version_id,grupo_id)
+            LEFT JOIN pacc.organizacion d ON d.tenant_id=g.tenant_id AND d.nodo_id=g.departamento_id AND d.tipo='departamento'
+            LEFT JOIN pacc.proyecto pr ON (pr.tenant_id,pr.ejercicio_id,pr.proyecto_id)=(o.tenant_id,o.ejercicio_id,o.proyecto_id)
+            LEFT JOIN pacc.fuente f ON (f.tenant_id,f.ejercicio_id,f.fuente_id)=(o.tenant_id,o.ejercicio_id,o.fuente_id)
             WHERE g.periodo_id=$1 AND g.version_id=$2
             ORDER BY g.grupo_id,o.requerimiento_id,o.linea_id
             """, c, tx);
@@ -178,11 +184,16 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
                 origenes.Clear();
                 grupo = new GrupoPlan(filas.GetInt64(0), filas.GetInt64(1), filas.GetString(2),
                     filas.GetString(3), filas.GetInt16(4), filas.GetString(5), filas.GetString(6),
-                    filas.GetString(7), filas.GetString(8), []);
+                    filas.GetString(7), filas.GetString(8), [])
+                { Departamento = filas.IsDBNull(19) ? null : filas.GetString(19) };
             }
             origenes.Add(new OrigenPlan(filas.GetString(9), filas.GetGuid(10), filas.GetInt64(11), grupo.Trimestre,
                 filas.GetString(12), filas.GetInt64(13), filas.IsDBNull(14) ? null : filas.GetInt64(14),
-                filas.IsDBNull(15) ? null : filas.GetInt64(15), filas.GetString(16), filas.GetString(17), filas.GetString(18)));
+                filas.IsDBNull(15) ? null : filas.GetInt64(15), filas.GetString(16), filas.GetString(17), filas.GetString(18))
+            {
+                Proyecto = filas.IsDBNull(20) ? null : filas.GetString(20),
+                Fuente = filas.IsDBNull(21) ? null : filas.GetString(21)
+            });
         }
         if (grupo is not null)
             grupos.Add(grupo with { Origenes = origenes.ToArray() });

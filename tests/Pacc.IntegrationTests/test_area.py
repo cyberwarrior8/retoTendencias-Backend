@@ -25,6 +25,9 @@ class Area(EscenarioAprobacion):
         confirm = path + "/" + data["referenciaOperacion"]
         before = balances(db)
         [pending] = self.request(DIRECTOR, 200, QUEUE)
+        [period] = self.request(A, 200, OPTIONS)["periodos"]
+        self.assertEqual(pending["contexto"], {"departamento": "D1 - Departamento A1",
+                                              "desde": period["desde"], "hasta": period["hasta"]})
         self.assertEqual((pending["revisionActual"], pending["estado"]), (3, "en_revision"))
         self.assertEqual(self.request(PRESUPUESTO, 200, NEXT), [])
         for actor in (B, AJENO, OTRO):
@@ -130,7 +133,9 @@ class Area(EscenarioAprobacion):
                    WHERE tenant_id=101 AND periodo_id={period}""")
         self.assertEqual(self.request(DIRECTOR, 409, second, "POST", approve())["code"], "PERIODO_NO_DISPONIBLE")
         self.assertEqual(self.request(DIRECTOR, 200, path, "POST", data), accepted)
-        self.assertEqual(self.request(PRESUPUESTO, 200, NEXT), [approved | {"estadoPeriodo": "cerrado"}])
+        expired = approved["contexto"] | {"desde": "2000-01-01", "hasta": "2000-12-31"}
+        self.assertEqual(self.request(PRESUPUESTO, 200, NEXT),
+                         [approved | {"estadoPeriodo": "cerrado", "contexto": expired}])
         self.assertEqual(self.request(DIRECTOR, 200, QUEUE)[0]["estadoPeriodo"], "cerrado")
         db.sql(f"""UPDATE pacc.periodo SET desde='{self.draft['anio']}-01-01',hasta='{self.draft['anio']}-12-31'
                    WHERE tenant_id=101 AND periodo_id={period}""")

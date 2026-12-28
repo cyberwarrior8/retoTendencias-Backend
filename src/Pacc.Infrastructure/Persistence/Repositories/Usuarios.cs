@@ -10,7 +10,9 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
 {
     private const string Campos = """
         usuario_id,tenant_id,nombre,correo,departamento_id,estado,
-        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos,rol_inicial,permisos_iniciales,alta_temporal
+        rol,revision,resultado,pendiente,emisor,cuenta,sujeto,revocado_hasta,permisos,rol_inicial,permisos_iniciales,alta_temporal,
+        (SELECT d.codigo || ' - ' || d.nombre FROM pacc.organizacion d
+         WHERE d.tenant_id=usuario.tenant_id AND d.nodo_id=usuario.departamento_id AND d.tipo='departamento')
         """;
 
     public Task<Usuario[]> ConsultarAsync(SesionAutorizada actor, long? id, CancellationToken ct) =>
@@ -93,7 +95,8 @@ public sealed class Usuarios(BaseInstitucional db, string emisor) : IUsuarios, I
             row.IsDBNull(9) ? null : row.GetString(9), row.GetFieldValue<string[]>(14), row.GetString(10), row.GetString(11),
             row.IsDBNull(12) ? null : row.GetString(12), row.GetInt64(13),
             row.IsDBNull(15) ? null : new AccesoInicial(row.GetString(15), row.GetFieldValue<string[]>(16)),
-            row.GetBoolean(17));
+            row.GetBoolean(17))
+        { Departamento = row.IsDBNull(18) ? null : row.GetString(18) };
 
     public Task ValidarAltaAsync(SesionAutorizada actor, AltaUsuario alta, CancellationToken ct) =>
         db.EjecutarAsync(actor.TenantId, async (c, tx, token) =>

@@ -92,16 +92,22 @@ public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvi
     {
         await using var cmd = new NpgsqlCommand($"""
             WITH visibles AS MATERIALIZED (
-                SELECT n.aviso_id,t.accion,n.requerimiento_id,n.revision,n.creado,n.leido,n.estado_correo,n.intentos
+                SELECT n.aviso_id,t.accion,n.requerimiento_id,n.revision,n.creado,n.leido,n.estado_correo,n.intentos,
+                    n.tenant_id,n.ejercicio_id
                 FROM pacc.aviso n JOIN pacc.transicion_requerimiento t USING (tenant_id,ejercicio_id,requerimiento_id,revision)
                 JOIN pacc.usuario u USING (tenant_id,usuario_id)
                 WHERE {Ambito} AND ($5 IS NULL OR n.aviso_id=$5)
             )
-            SELECT pagina.*, total.no_leidos
+            SELECT pagina.aviso_id,pagina.accion,pagina.requerimiento_id,pagina.revision,pagina.creado,pagina.leido,
+                pagina.estado_correo,pagina.intentos,total.no_leidos,d.codigo || ' - ' || d.nombre,p.desde,p.hasta
             FROM (SELECT count(*)::int AS no_leidos FROM visibles WHERE leido IS NULL) total
             LEFT JOIN (
                 SELECT * FROM visibles WHERE $6 IS NULL OR aviso_id<$6 ORDER BY aviso_id DESC LIMIT $7
             ) pagina ON true
+            LEFT JOIN pacc.requerimiento r ON (r.tenant_id,r.ejercicio_id,r.requerimiento_id)
+                =(pagina.tenant_id,pagina.ejercicio_id,pagina.requerimiento_id)
+            LEFT JOIN pacc.periodo p ON (p.tenant_id,p.ejercicio_id,p.periodo_id)=(r.tenant_id,r.ejercicio_id,r.periodo_id)
+            LEFT JOIN pacc.organizacion d ON d.tenant_id=r.tenant_id AND d.nodo_id=r.departamento_id AND d.tipo='departamento'
             ORDER BY pagina.aviso_id DESC
             """, cn, tx);
         Parametros(cmd, actor);
@@ -120,7 +126,11 @@ public sealed class Avisos(BaseInstitucional db, NpgsqlDataSource source) : IAvi
             items.Add(new(row.GetInt64(0), row.GetString(1), objetivo, row.GetInt64(3),
                 row.GetFieldValue<DateTimeOffset>(4), row.IsDBNull(5) ? null : row.GetFieldValue<DateTimeOffset>(5),
                 row.GetString(6), row.GetInt32(7),
-                $"/api/v1/requerimientos/{Uri.EscapeDataString(objetivo)}/cronologia"));
+                $"/api/v1/requerimientos/{Uri.EscapeDataString(objetivo)}/cronologia")
+            {
+                Contexto = row.IsDBNull(10) ? null : new(row.IsDBNull(9) ? null : row.GetString(9),
+                    row.GetFieldValue<DateOnly>(10), row.GetFieldValue<DateOnly>(11))
+            });
         }
         return (items.ToArray(), noLeidos);
     }

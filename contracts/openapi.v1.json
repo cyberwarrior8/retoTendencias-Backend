@@ -7445,7 +7445,16 @@
                   "responsableId": null,
                   "numeroLineas": 0,
                   "montoAnual": "0.00",
-                  "estadoPeriodo": "abierto"
+                  "estadoPeriodo": "abierto",
+                  "contexto": {
+                    "departamento": "D1 - Departamento de planificación",
+                    "desde": "2026-01-01",
+                    "hasta": "2026-12-31"
+                  },
+                  "proyecto": null,
+                  "fuente": null,
+                  "area": null,
+                  "responsable": null
                 }
               }
             }
@@ -7579,7 +7588,16 @@
                   "responsableId": null,
                   "numeroLineas": 0,
                   "montoAnual": "0.00",
-                  "estadoPeriodo": "abierto"
+                  "estadoPeriodo": "abierto",
+                  "contexto": {
+                    "departamento": "D1 - Departamento de planificación",
+                    "desde": "2026-01-01",
+                    "hasta": "2026-12-31"
+                  },
+                  "proyecto": null,
+                  "fuente": null,
+                  "area": null,
+                  "responsable": null
                 }
               }
             }
@@ -7853,7 +7871,16 @@
                   "responsableId": 1,
                   "numeroLineas": 0,
                   "montoAnual": "0.00",
-                  "estadoPeriodo": "abierto"
+                  "estadoPeriodo": "abierto",
+                  "contexto": {
+                    "departamento": "D1 - Departamento de planificación",
+                    "desde": "2026-01-01",
+                    "hasta": "2026-12-31"
+                  },
+                  "proyecto": "PR1 - Mantenimiento",
+                  "fuente": "F1 - Fondos generales",
+                  "area": "A1 - Servicios",
+                  "responsable": "Julia García"
                 }
               }
             }
@@ -15534,6 +15561,16 @@
           },
           "enlace": {
             "type": "string"
+          },
+          "contexto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContextoRequerimiento"
+              }
+            ]
           }
         }
       },
@@ -15655,6 +15692,40 @@
           },
           "estadoPeriodo": {
             "type": "string"
+          },
+          "contexto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContextoRequerimiento"
+              }
+            ]
+          },
+          "proyecto": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fuente": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "area": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "responsable": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -15787,6 +15858,12 @@
             "type": "boolean"
           },
           "montoAnual": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departamento": {
             "type": [
               "null",
               "string"
@@ -16094,6 +16171,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ContextoRequerimiento": {
+        "required": [
+          "departamento",
+          "desde",
+          "hasta"
+        ],
+        "type": "object",
+        "properties": {
+          "departamento": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "desde": {
+            "type": "string",
+            "format": "date"
+          },
+          "hasta": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -16857,6 +16958,12 @@
           },
           "cambioProcedencia": {
             "type": "boolean"
+          },
+          "departamento": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17485,6 +17592,16 @@
           },
           "estadoPeriodo": {
             "type": "string"
+          },
+          "contexto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContextoRequerimiento"
+              }
+            ]
           }
         }
       },
@@ -18102,6 +18219,12 @@
             "items": {
               "$ref": "#/components/schemas/OrigenPlan"
             }
+          },
+          "departamento": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18804,6 +18927,16 @@
               "string"
             ],
             "format": "int32"
+          },
+          "contexto": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ContextoRequerimiento"
+              }
+            ]
           }
         }
       },
@@ -19123,6 +19256,18 @@
           },
           "importe": {
             "type": "string"
+          },
+          "proyecto": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fuente": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -21050,6 +21195,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "departamento": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -21447,6 +21598,12 @@
           "altaTemporal": {
             "type": "boolean",
             "default": false
+          },
+          "departamento": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

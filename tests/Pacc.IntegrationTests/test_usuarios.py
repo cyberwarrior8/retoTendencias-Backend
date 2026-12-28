@@ -206,6 +206,7 @@ class Usuarios(unittest.TestCase):
         invited = self.request(USERS + "/" + legacy + "/acciones", 200,
                                {"accion": "reintentar", "revisionEsperada": 1}, "POST")
         self.assertFalse(invited["altaTemporal"])
+        self.assertEqual(invited["departamento"], "D1 - Departamento A1")
         self.assertEqual((invited["estado"], invited["resultado"]), ("invitado", "INVITACION_ENVIADA"))
         self.assertFalse({"emisor", "sujeto", "cuenta", "revocadoHasta"} & invited.keys())
         self.request(USERS + "/clave", 409, payload, "POST")

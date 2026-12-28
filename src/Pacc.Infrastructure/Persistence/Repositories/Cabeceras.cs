@@ -76,7 +76,9 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
                 (SELECT coalesce(sum(l.importe_anual),0) FROM pacc.linea_requerimiento l
                  WHERE (l.tenant_id,l.ejercicio_id,l.requerimiento_id,l.revision)
                      =(r.tenant_id,r.ejercicio_id,r.requerimiento_id,v.revision)),
-                pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp())
+                pacc.estado_periodo(p.estado,p.desde,p.hasta,statement_timestamp()),
+                d.codigo || ' - ' || d.nombre,p.desde,p.hasta,pr.codigo || ' - ' || pr.nombre,
+                f.codigo || ' - ' || f.nombre,a.codigo || ' - ' || a.nombre,u.nombre
             FROM pacc.requerimiento r JOIN pacc.ejercicio e USING(tenant_id,ejercicio_id)
             JOIN pacc.periodo p ON (p.tenant_id,p.ejercicio_id,p.periodo_id)=(r.tenant_id,r.ejercicio_id,r.periodo_id)
             LEFT JOIN pacc.operacion_cabecera o ON o.tenant_id=r.tenant_id AND o.sujeto=$1
@@ -87,6 +89,11 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
                     AND ($2 IS NULL OR x.revision=o.revision)
                 ORDER BY revision DESC LIMIT 1
             ) v ON true
+            LEFT JOIN pacc.organizacion d ON d.tenant_id=r.tenant_id AND d.nodo_id=r.departamento_id AND d.tipo='departamento'
+            LEFT JOIN pacc.proyecto pr ON (pr.tenant_id,pr.ejercicio_id,pr.proyecto_id)=(r.tenant_id,r.ejercicio_id,v.proyecto_id)
+            LEFT JOIN pacc.fuente f ON (f.tenant_id,f.ejercicio_id,f.fuente_id)=(r.tenant_id,r.ejercicio_id,v.fuente_id)
+            LEFT JOIN pacc.organizacion a ON a.tenant_id=r.tenant_id AND a.nodo_id=v.area_id AND a.tipo='area'
+            LEFT JOIN pacc.usuario u ON (u.tenant_id,u.departamento_id,u.usuario_id)=(r.tenant_id,r.departamento_id,v.responsable_id)
             WHERE r.tenant_id=$3 AND ($4 IS NULL OR r.departamento_id=$4) AND ($5 IS NULL OR r.periodo_id=$5)
                 AND ($6 IS NULL OR r.requerimiento_id=$6) AND (v.estado='borrador'
                     OR ($7 AND ($6 IS NOT NULL OR $2 IS NOT NULL) AND v.estado IN ('observado','corregido')
@@ -103,11 +110,19 @@ public sealed class Cabeceras(BaseInstitucional db) : ICabeceras
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         List<CabeceraBorrador> borradores = [];
         long? Nullable(int i) => rows.IsDBNull(i) ? null : rows.GetInt64(i);
+        string? Texto(int i) => rows.IsDBNull(i) ? null : rows.GetString(i);
         while (await rows.ReadAsync(ct))
             borradores.Add(new(rows.GetString(0), rows.GetInt64(1), rows.GetString(2), rows.GetInt64(3),
                 rows.GetInt16(4), rows.GetString(5), rows.GetInt64(6), rows.GetInt64(7), Nullable(8), Nullable(9),
                 Nullable(10), Nullable(11), rows.GetInt32(12), rows.GetDecimal(13).ToString("F2", CultureInfo.InvariantCulture),
-                rows.GetString(14)));
+                rows.GetString(14))
+            {
+                Contexto = new(Texto(15), rows.GetFieldValue<DateOnly>(16), rows.GetFieldValue<DateOnly>(17)),
+                Proyecto = Texto(18),
+                Fuente = Texto(19),
+                Area = Texto(20),
+                Responsable = Texto(21)
+            });
         return borradores.ToArray();
     }
 

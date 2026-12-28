@@ -41,13 +41,15 @@ public sealed class Procesos(BaseInstitucional db) : IProcesos
         {
             await Autorizar(cn, tx, actor, token);
             await using var cmd = new NpgsqlCommand("""
-                SELECT ejercicio_id,periodo_id,version_id,grupo_id,revision,corte,departamento_id,
+                SELECT l.ejercicio_id,l.periodo_id,version_id,grupo_id,l.revision,corte,departamento_id,
                     trimestre,codigo_unspsc,rubro,codigo_unidad,codigo_auxiliar,l.moneda,importe::text,bloqueo,origenes,
                     ARRAY(SELECT DISTINCT c.proceso_id FROM pacc.origen_plan o
                         JOIN pacc.origen_compra c USING (tenant_id,requerimiento_id,linea_id,trimestre)
                         WHERE (o.tenant_id,o.version_id,o.grupo_id)=(l.tenant_id,l.version_id,l.grupo_id)
-                        ORDER BY c.proceso_id),e.anio
+                        ORDER BY c.proceso_id),e.anio,d.codigo || ' - ' || d.nombre,p.desde,p.hasta
                 FROM pacc.lineas_compra l JOIN pacc.ejercicio e USING (tenant_id,ejercicio_id)
+                JOIN pacc.periodo p ON (p.tenant_id,p.ejercicio_id,p.periodo_id)=(l.tenant_id,l.ejercicio_id,l.periodo_id)
+                LEFT JOIN pacc.organizacion d ON d.tenant_id=l.tenant_id AND d.nodo_id=l.departamento_id AND d.tipo='departamento'
                 WHERE l.tenant_id=$1 ORDER BY corte DESC,version_id DESC,grupo_id
                 """, cn, tx);
             cmd.Parameters.AddWithValue(actor.TenantId);
@@ -58,7 +60,11 @@ public sealed class Procesos(BaseInstitucional db) : IProcesos
                     row.GetFieldValue<DateTimeOffset>(5), row.GetInt64(6), row.GetInt16(7), row.GetString(8),
                     row.GetString(9), row.GetString(10), row.GetString(11), row.GetString(12), row.GetString(13),
                     row.IsDBNull(14), row.IsDBNull(14) ? null : row.GetString(14), row.GetInt32(15),
-                    row.GetFieldValue<long[]>(16), row.GetInt16(17)));
+                    row.GetFieldValue<long[]>(16), row.GetInt16(17))
+                {
+                    Contexto = new(row.IsDBNull(18) ? null : row.GetString(18),
+                        row.GetFieldValue<DateOnly>(19), row.GetFieldValue<DateOnly>(20))
+                });
             return result.ToArray();
         }, ct);
 

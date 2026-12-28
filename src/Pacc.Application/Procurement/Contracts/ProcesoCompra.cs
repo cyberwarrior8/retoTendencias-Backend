@@ -7,7 +7,10 @@ public sealed record ModalidadCompra(string Codigo, string Nombre, DateOnly Desd
 public sealed record LineaCompra(long EjercicioId, long PeriodoId, long VersionId, long GrupoId,
     long RevisionPublicada, DateTimeOffset Corte, long DepartamentoId, int Trimestre,
     string CodigoUnspsc, string Rubro, string CodigoUnidad, string CodigoAuxiliar, string Moneda,
-    string Importe, bool Elegible, string? Bloqueo, int Origenes, long[] ProcesosActivos, int Anio);
+    string Importe, bool Elegible, string? Bloqueo, int Origenes, long[] ProcesosActivos, int Anio)
+{
+    public ContextoRequerimiento? Contexto { get; init; }
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record IniciarCompra(long VersionId, long GrupoId, long RevisionEsperada,

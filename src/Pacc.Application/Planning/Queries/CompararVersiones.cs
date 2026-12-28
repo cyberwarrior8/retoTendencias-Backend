@@ -15,6 +15,10 @@ internal static class CompararVersiones
         grupos.SelectMany(par => par.Value.Origenes.Select(o => new Aporte(par.Value.GrupoId, par.Key, o)))
             .ToDictionary(x => (x.Linea.RequerimientoId, x.Linea.LineaId, x.Linea.Trimestre));
 
+    // Una etiqueta actual del directorio no es parte del contenido congelado del plan.
+    private static OrigenPlan? Contenido(OrigenPlan? linea) => linea is null ? null :
+        linea with { Proyecto = null, Fuente = null };
+
     private static string Tipo(object? antes, object? despues) =>
         antes is null ? "alta" : despues is null ? "baja" : "cambio";
 
@@ -28,10 +32,12 @@ internal static class CompararVersiones
             var previo = a.GetValueOrDefault(clave);
             var nuevo = b.GetValueOrDefault(clave);
             // La lectura ordena por requerimiento y línea dentro del grupo.
-            var composicion = previo is null || nuevo is null || !previo.Origenes.SequenceEqual(nuevo.Origenes);
+            var composicion = previo is null || nuevo is null || !previo.Origenes
+                .Select(Contenido).SequenceEqual(nuevo.Origenes.Select(Contenido));
             if (composicion || previo?.Importe != nuevo?.Importe)
                 grupos.Add(new(Tipo(previo, nuevo), clave, previo?.GrupoId, nuevo?.GrupoId,
-                    previo?.Importe, nuevo?.Importe, composicion));
+                    previo?.Importe, nuevo?.Importe, composicion)
+                { Departamento = nuevo?.Departamento ?? previo?.Departamento });
         }
 
         // El ordinal del grupo puede cambiar al insertar otra clave. La identidad de la línea
@@ -44,7 +50,7 @@ internal static class CompararVersiones
             var previo = izquierda.GetValueOrDefault(identidad);
             var nuevo = derecha.GetValueOrDefault(identidad);
             var distintaClave = previo is not null && nuevo is not null && previo.Clave != nuevo.Clave;
-            if (distintaClave || previo?.Linea != nuevo?.Linea)
+            if (distintaClave || Contenido(previo?.Linea) != Contenido(nuevo?.Linea))
                 origenes.Add(new(Tipo(previo, nuevo), previo?.Grupo, nuevo?.Grupo, distintaClave,
                     previo?.Linea, nuevo?.Linea));
         }

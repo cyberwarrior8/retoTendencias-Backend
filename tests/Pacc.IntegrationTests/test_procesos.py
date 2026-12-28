@@ -52,6 +52,9 @@ class Procesos(EscenarioCompras):
         for row in rows:
             self.assertEqual((row["ejercicioId"], row["anio"]), (fiscal_id, year))
             source = groups[row["grupoId"]]
+            self.assertEqual(row["contexto"]["departamento"], source["departamento"])
+            self.assertIn(row["contexto"]["departamento"], ("D1 - Departamento A1", "D2 - Departamento A2"))
+            self.assertLessEqual(row["contexto"]["desde"], row["contexto"]["hasta"])
             for field in ("departamentoId", "trimestre", "codigoUnspsc", "rubro", "codigoUnidad",
                           "codigoAuxiliar", "moneda", "importe"):
                 self.assertEqual(row[field], source[field])
