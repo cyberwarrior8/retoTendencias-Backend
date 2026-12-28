@@ -17,7 +17,8 @@ import unittest
 import urllib.request
 from urllib.error import URLError
 
-from test_oidc import ROOT, SESSION, dev, get, keycloak, server, sign_in, sync_playwright
+from urllib.parse import urlencode
+from test_oidc import CLIENT, RETORNOS, ROOT, SESSION, dev, get, keycloak, server, sign_in, sync_playwright
 from local_db import database
 import pyotp
 from cryptography import x509
@@ -129,12 +130,36 @@ class Controls(unittest.TestCase):
             with self.assertRaises(InvalidTag):
                 cipher.decrypt(stored[:12], stored[12:], b"202")
 
+    def comprobar_configuracion(self, browser, issuer, password):
+        page = browser.new_page(viewport={"width": 320, "height": 740})
+        params = {"client_id": CLIENT, "redirect_uri": RETORNOS[issuer], "response_type": "code", "scope": "openid",
+                  "state": secrets.token_urlsafe(32), "code_challenge": secrets.token_urlsafe(32),
+                  "code_challenge_method": "S256"}
+        try:
+            page.goto(issuer + "/protocol/openid-connect/auth?" + urlencode(params))
+            page.locator("#username").fill("planificador-b")
+            page.locator("#password").fill(password)
+            page.locator("#kc-login").click()
+            page.locator("#kc-totp-settings-form").wait_for(timeout=5000)
+            page.wait_for_load_state("load")
+            self.assertEqual(page.locator("h1").inner_text(), "Configurar la verificación en dos pasos")
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            for field in ("totp", "userLabel"):
+                self.assertEqual(page.locator("#" + field).evaluate("el => el.labels.length"), 1)
+        finally:
+            page.close()
+
     def test_second_factor(self):
         passwords = {key: secrets.token_hex(24) for key in ("USER_A", "USER_B", "ADMIN_A")}
         seed = secrets.token_hex(20)
         totp = pyotp.TOTP(base64.b32encode(seed.encode()).decode())
 
         def configure(realm):
+            # Simula una instalación que importó las cuentas antes de activar español.
+            for setting in ("internationalizationEnabled", "defaultLocale", "supportedLocales"):
+                realm.pop(setting, None)
+            setup = next(u for u in realm["users"] if u["username"] == "planificador-b")
+            setup["requiredActions"] = ["CONFIGURE_TOTP"]
             account = next(u for u in realm["users"] if u["username"] == "admin-a")
             account["credentials"].append({
                 "type": "otp", "userLabel": "PACC ensayo",
@@ -146,6 +171,7 @@ class Controls(unittest.TestCase):
             folder = Path(tmp)
             with keycloak(folder, passwords, configure) as issuer, database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
+                self.comprobar_configuracion(browser, issuer, passwords["USER_B"])
                 directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf8"))
                 directory["emisor"] = issuer
                 grants = folder / "membresias.json"

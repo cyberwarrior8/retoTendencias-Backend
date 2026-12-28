@@ -6,7 +6,7 @@
   <#if message?has_content>
     <p role="alert"><#if message.type == 'error'>No se pudo iniciar sesión. Comprueba tus datos o contacta con el administrador.<#elseif usernameHidden??>Confirma tu cuenta para continuar.<#else>Revisa los datos e inicia sesión para continuar.</#if></p>
   </#if>
-  <form id="kc-form-login" action="${url.loginAction}" method="post"<#if usernameHidden??> hidden</#if>>
+  <form id="kc-form-login" data-pacc-login action="${url.loginAction}" method="post"<#if usernameHidden??> hidden</#if>>
     <div id="company" hidden>
       <label for="institution">Institución</label>
       <div class="entry-field">
