@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,33 +43,71 @@ def retirar(*args):
 
 
 @contextmanager
-def imagen_ensayo(image):
-    if os.getenv("PACC_TEST_KC_PREPARADO") != "1":
-        yield image, ["start-dev"]
-        return
-
-    # Preparar Quarkus sin iniciar el servidor ni copiar usuarios o datos de la prueba.
-    # El cliente de Docker del runner Intel no incluye necesariamente Buildx.
-    build = subprocess.check_output([
-        "docker", "create", "--network", "none",
-        "-e", "JAVA_OPTS_APPEND=-XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2",
-        image, "build", "--db=dev-file"
-    ], text=True).strip()
-    prepared = None
-    try:
+def proveedor_local(image, config, api):
+    # Solo en el ensayo optativo. Mismos JAR de Compose, sin iniciar el contenedor
+    # ni incluir en él el realm efímero. La JVM del host evita la virtualización de Java.
+    with tempfile.TemporaryDirectory(prefix="pacc-kc-") as tmp:
+        home = Path(tmp)
+        source = subprocess.check_output(["docker", "create", "--network", "none", image], text=True).strip()
         try:
-            subprocess.run(["docker", "start", "--attach", build], check=True)
-            status = subprocess.check_output(["docker", "wait", build], text=True).strip()
-            if status != "0":
-                raise RuntimeError("No se pudo preparar la imagen temporal de Keycloak")
-            prepared = subprocess.check_output(["docker", "commit", build], text=True).strip()
+            subprocess.run(["docker", "cp", source + ":/opt/keycloak/.", str(home)], check=True)
         finally:
-            retirar("rm", "--force", build)
+            retirar("rm", source)
+        # Invocar la JVM directamente permite cerrar y esperar exactamente al proceso iniciado.
+        # Las opciones proceden de bin/kc.sh de la versión fijada en Compose.
+        executable = Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")
+        java = [
+            str(executable), "-Xms64m", "-Xmx512m", "-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2",
+            "-Dfile.encoding=UTF-8", "-Duser.language=en", "-Duser.country=US",
+            f"-Dkc.home.dir={home}", f"-Djboss.server.config.dir={home / 'conf'}",
+            "-Djava.util.logging.manager=org.jboss.logmanager.LogManager", "-Dpicocli.disable.closures=true",
+            "-Djava.util.concurrent.ForkJoinPool.common.threadFactory=io.quarkus.bootstrap.forkjoin.QuarkusForkJoinWorkerThreadFactory",
+            *[f"--add-opens=java.base/java.{package}=ALL-UNNAMED"
+              for package in ("util", "util.concurrent", "security", "lang")],
+            "--enable-native-access=ALL-UNNAMED", "-cp", str(home / "lib/quarkus-run.jar"),
+            "io.quarkus.bootstrap.runner.QuarkusEntryPoint",
+        ]
+        env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "HOME", "TEMP", "TMP", "TMPDIR", "SystemRoot")
+               if k in os.environ}
+        subprocess.run([*java, "build", "--db=dev-file"], cwd=home, env=env, check=True)
+        shutil.copytree(ROOT / "infra/keycloak/pacc", home / "themes/pacc")
+        imports = home / "data/import"
+        imports.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(config, imports / "pacc-realm.json")
+        origin = local_url()
+        while origin == api:
+            origin = local_url()
+        command = [*java, "start", "--optimized", "--http-enabled=true", "--hostname-strict=false",
+                   "--cache=local", "--http-host=127.0.0.1", f"--http-port={urlsplit(origin).port}",
+                   "--import-realm", "--spi-theme--default=pacc"]
+        with subprocess.Popen(command, env=env | {"PACC_API": api + "/api/v1"}, cwd=home,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
+            try:
+                yield origin, server
+            finally:
+                if server.poll() is None:
+                    server.terminate()
+                    try:
+                        server.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
 
-        yield prepared, ["start", "--optimized", "--http-enabled=true", "--hostname-strict=false", "--cache=local"]
+
+@contextmanager
+def proveedor_docker(image, config, api, network):
+    container = subprocess.check_output([
+        "docker", "run", "--rm", "-d", "-p", "127.0.0.1::8080",
+        *(["--network", network] if network else []),
+        "-e", "PACC_API=" + api + "/api/v1",
+        "-v", f"{ROOT / 'infra/keycloak/pacc'}:/opt/keycloak/themes/pacc:ro",
+        "-v", f"{config}:/opt/keycloak/data/import/pacc-realm.json:ro",
+        image, "start-dev", "--import-realm", "--spi-theme--default=pacc"
+    ], text=True).strip()
+    try:
+        address = subprocess.check_output(["docker", "port", container, "8080/tcp"], text=True).strip()
+        yield "http://" + address, None
     finally:
-        if prepared:
-            retirar("image", "rm", prepared)
+        retirar("stop", container)
 
 
 @contextmanager
@@ -76,13 +115,6 @@ def keycloak(folder, passwords, configure=None, network=None):
     # Usar la misma imagen fijada en Compose y un realm sin datos persistentes.
     image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
                                     cwd=ROOT, text=True).strip()
-    with imagen_ensayo(image) as (runtime, command):
-        with iniciar_keycloak(folder, passwords, configure, network, runtime, command) as issuer:
-            yield issuer
-
-
-@contextmanager
-def iniciar_keycloak(folder, passwords, configure, network, image, command):
     realm = dev.build_realm(passwords)
     realm["accessTokenLifespan"] = 12
     if configure is not None:
@@ -90,18 +122,13 @@ def iniciar_keycloak(folder, passwords, configure, network, image, command):
     config = folder / "pacc-realm.json"
     config.write_text(json.dumps(realm))
     api = local_url()
-    container = subprocess.check_output([
-        "docker", "run", "--rm", "-d", "-p", "127.0.0.1::8080",
-        *(["--network", network] if network else []),
-        "-e", "PACC_API=" + api + "/api/v1",
-        "-v", f"{ROOT / 'infra/keycloak/pacc'}:/opt/keycloak/themes/pacc:ro",
-        "-v", f"{config}:/opt/keycloak/data/import/pacc-realm.json:ro",
-        image, *command, "--import-realm", "--spi-theme--default=pacc"
-    ], text=True).strip()
-    try:
-        address = subprocess.check_output(["docker", "port", container, "8080/tcp"], text=True).strip()
-        issuer = "http://" + address + "/realms/pacc"
+    local = os.getenv("PACC_TEST_KC_NATIVO") == "1" and network is None
+    provider = proveedor_local(image, config, api) if local else proveedor_docker(image, config, api, network)
+    with provider as (origin, process):
+        issuer = origin + "/realms/pacc"
         for _ in range(90):
+            if process is not None and process.poll() is not None:
+                raise RuntimeError(f"Keycloak local no arrancó, código {process.returncode}")
             try:
                 with dev.HTTP.open(issuer + "/.well-known/openid-configuration", timeout=2) as response:
                     if json.load(response)["issuer"] == issuer:
@@ -109,22 +136,12 @@ def iniciar_keycloak(folder, passwords, configure, network, image, command):
             except (URLError, OSError):
                 time.sleep(1)
         else:
-            # No publicar el log del proveedor, que puede identificar cuentas o sesiones.
-            logs = subprocess.run(["docker", "logs", "--tail", "150", container], capture_output=True)
-            ready = b"started in " in (logs.stdout + logs.stderr)
-            cause = "arranque anunciado sin acceso al emisor" if ready else "arranque sin confirmar"
-            if logs.returncode != 0:
-                cause = "contenedor o registro no disponible"
-            raise RuntimeError(f"Keycloak no respondió en el entorno de ensayo ({cause})")
+            raise RuntimeError("Keycloak no respondió en el entorno de ensayo")
         theme_endpoints[issuer] = api
         try:
             yield issuer
         finally:
             theme_endpoints.pop(issuer, None)
-    finally:
-        # --rm puede haber retirado ya el contenedor al fallar el servidor.
-        # Un error de limpieza no debe sustituir la causa del fallo del ensayo.
-        retirar("stop", container)
 
 
 def sign_in(browser, issuer, username, password, second_factor=None, new_password=None):
