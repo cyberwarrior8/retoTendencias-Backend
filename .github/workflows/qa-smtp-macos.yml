@@ -13,8 +13,8 @@ jobs:
     env:
       PACC_GATEWAY: '1'
       PACC_TEST_RELEASE: '1'
-      # Construir el servidor de la imagen fijada antes de iniciar la comprobación OIDC.
-      PACC_TEST_KC_PREPARADO: '1'
+      # Ejecutar la distribución fijada en Compose con el JDK del runner.
+      PACC_TEST_KC_NATIVO: '1'
       NO_PROXY: localhost,127.0.0.1
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
@@ -54,6 +54,10 @@ jobs:
           docker compose version
       - name: Preparar el navegador, la API y el portal
         run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:-$(/usr/libexec/java_home -v 21)}"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          "$JAVA_HOME/bin/java" -version
           python -m pip install playwright==1.66.1
           python -m playwright install chromium
           (cd portal && npm ci && npx playwright install chromium)
