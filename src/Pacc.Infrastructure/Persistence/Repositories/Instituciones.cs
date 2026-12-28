@@ -66,6 +66,11 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
         var previa = cierrePropio ? (await Obtener(conn, tx, id, false, token)).SingleOrDefault() : null;
         if (previa is not null && previa.Revision != revision)
             throw new FalloOperacion(409);
+        // Serializar las escrituras del directorio, incluso ediciones de dos filas distintas.
+        // La siguiente sentencia ve el último cambio confirmado con READ COMMITTED.
+        await using var gate = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended('pacc.directorio_institucional', 0))", conn, tx);
+        await gate.ExecuteNonQueryAsync(token);
         await using var cmd = new NpgsqlCommand(
             "SELECT pacc.gestionar_institucion($1,$2,$3,$4,$5,$6)", conn, tx);
         cmd.Parameters.AddWithValue(accion);
@@ -79,7 +84,10 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
             var saved = (long)(await cmd.ExecuteScalarAsync(token))!;
             if (previa is not null)
                 return previa with { Activa = false, Revision = previa.Revision + 1 };
-            return (await Obtener(conn, tx, saved, actor.EsPlataforma(), token)).Single();
+            var registrada = (await Obtener(conn, tx, saved, actor.EsPlataforma(), token)).Single();
+            if (registrada.Activa)
+                await VerificarAccesoAsync(conn, tx, registrada, token);
+            return registrada;
         }
         catch (PostgresException error)
         {
@@ -98,4 +106,25 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
             };
         }
     }, ct);
+
+    // Usar el mismo directorio que el inicio de sesión antes de confirmar la transacción.
+    // Si hay ambigüedad se revierten también el esquema, el historial y la configuración.
+    private static async Task VerificarAccesoAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
+        Institucion registrada, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT pacc.codigo_acceso($1) IS DISTINCT FROM $1,
+                   pacc.codigo_acceso($2) IS DISTINCT FROM $1
+            """, conn, tx);
+        cmd.Parameters.AddWithValue(registrada.Codigo);
+        cmd.Parameters.AddWithValue(registrada.Nombre);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        if (reader.GetBoolean(0))
+            throw new FalloOperacion(409, "ACCESO_AMBIGUO", "codigo",
+                "El código coincide con otro acceso institucional. Revisa el código o el nombre en conflicto.");
+        if (reader.GetBoolean(1))
+            throw new FalloOperacion(409, "ACCESO_AMBIGUO", "nombre",
+                "El nombre coincide con otro acceso institucional. Elige un nombre distinto.");
+    }
 }
