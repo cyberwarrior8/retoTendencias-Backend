@@ -57,7 +57,7 @@ internal static class PdfCompras
         double y = 0;
         const int ancho = 762;
 
-        IEnumerable<string> Lineas(string texto, XFont letra, int limite = ancho)
+        IEnumerable<string> Lineas(string texto, XFont letra)
         {
             var actual = new StringBuilder();
             double usado = 0;
@@ -65,7 +65,7 @@ internal static class PdfCompras
             {
                 var c = Rune.IsControl(rune) ? " " : rune.ToString();
                 var avance = lienzo.MeasureString(c, letra).Width;
-                if (usado + avance > limite)
+                if (usado + avance > ancho)
                 {
                     yield return actual.ToString();
                     actual.Clear();
@@ -78,6 +78,27 @@ internal static class PdfCompras
                 yield return actual.ToString();
         }
 
+        string[] Agrupar(IEnumerable<(string, string)> campos, int limite)
+        {
+            var filas = new List<string>();
+            var actual = "";
+            foreach (var (nombre, valor) in campos)
+            {
+                var grupo = $"{nombre} {valor.ConGuion()}";
+                var siguiente = actual.Length == 0 ? grupo : actual + "      " + grupo;
+                if (actual.Length > 0 && lienzo.MeasureString(siguiente, normal).Width > limite)
+                {
+                    filas.Add(actual);
+                    actual = grupo;
+                }
+                else
+                    actual = siguiente;
+            }
+            if (actual.Length > 0)
+                filas.Add(actual);
+            return filas.ToArray();
+        }
+
         void NuevaPagina()
         {
             lienzo?.Dispose();
@@ -85,8 +106,7 @@ internal static class PdfCompras
             pagina.Size = PageSize.A4;
             pagina.Orientation = PageOrientation.Landscape;
             lienzo = XGraphics.FromPdfPage(pagina);
-            var cabecera = string.Join("      ", contexto.Take(5).Select(d => $"{d.Item1} {d.Item2.ConGuion()}"));
-            var resumen = Lineas(cabecera, normal, 720).ToArray();
+            var resumen = Agrupar(contexto.Take(5), 720);
             var alto = 62 + Math.Max(0, resumen.Length - 1) * 14;
             lienzo.DrawRectangle(azul, 0, 0, pagina.Width.Point, alto);
             lienzo.DrawRoundedRectangle(XBrushes.White, 32, 11, 40, 40, 14, 14);
@@ -101,10 +121,12 @@ internal static class PdfCompras
                 lienzo.DrawString(linea, detalle, gris, 33, y);
                 y += 13;
             }
-            lienzo.DrawRectangle(verde, 32, y - 5, 778, 24);
-            lienzo.DrawString(string.Join("      ", contexto.Skip(10).Select(d => $"{d.Item1} {d.Item2}")),
-                normal, XBrushes.White, 40, y + 11);
-            y += 26;
+            var totales = Agrupar(contexto.Skip(10), ancho);
+            var altoTotales = 24 + Math.Max(0, totales.Length - 1) * 14;
+            lienzo.DrawRectangle(verde, 32, y - 5, 778, altoTotales);
+            for (var i = 0; i < totales.Length; i++)
+                lienzo.DrawString(totales[i], normal, XBrushes.White, 40, y + 11 + i * 14);
+            y += altoTotales + 2;
             lienzo.DrawString("Importes por etapa en " + datos.Periodo.Moneda + "      No sumar etapas entre sí.",
                 detalle, gris, 32, 574);
             lienzo.DrawString($"Página {documento.PageCount}", detalle, verde, 740, 574);

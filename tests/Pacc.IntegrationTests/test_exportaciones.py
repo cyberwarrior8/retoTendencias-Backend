@@ -14,9 +14,11 @@ from zipfile import ZipFile
 
 from escenario_aprobacion import A
 from escenario_compras import COMPRAS
+from escenario_consolidacion import SIMPLE
 from escenario_ejecucion import documento
 from escenario_operacional import COMPRAS_REPORTE, EscenarioOperacional
 from escenario_reportes import AUDITOR, AUTORIDAD, AUTORIDAD_B, CONSULTOR
+from test_envio import CONTEXT
 from test_oidc import dev
 from test_operacional import COMBINADO, DEPTO_11, TOTAL, totales
 from pypdf import PdfReader
@@ -84,6 +86,38 @@ def leer_libro(case, contenido):
 class Exportaciones(EscenarioOperacional):
     def test_exportaciones(self):
         self.ejecutar("038_operacional", self.verificar)
+
+    def test_pdf_importes_extensos(self):
+        self.ejecutar("038_operacional", self.importes_extensos)
+
+    def importes_extensos(self, db):
+        # Aumentar los cinco techos de la muestra antes de tramitar la compra por la API.
+        importe = "1234567890123456.78"
+        for filtro in ("nivel='INSTITUCIONAL'", "nivel='DEPARTAMENTAL' AND departamento_id=11",
+                       "nivel='PROYECTO' AND fuente_id IS NULL", "nivel='PARTICIPACION' AND departamento_id=11",
+                       "nivel='PROYECTO' AND fuente_id IS NOT NULL"):
+            db.sql(CONTEXT + f"""
+                UPDATE pacc.techo SET monto=monto+{importe},revision=revision+1
+                WHERE tenant_id=101 AND ejercicio_id={self.draft['ejercicioId']}
+                    AND (proyecto_id IS NULL OR proyecto_id={self.proyecto_11}) AND {filtro}""")
+        self.aprobar_presupuesto(self.aprobar_area(11, SIMPLE | {"precioUnitario": importe}))
+        version = self.consolidar(self.nueva())["version"]
+        self.perfil(AUTORIDAD, "autoridad")
+        self.publicar_version(version["versionId"])
+        cab = self.solicitud(self.oficina(self.lineas()))
+        origen = None
+        for etapa, numero in zip(ETAPAS.values(), ("OC-1", "CT-1", "REC-1", "FAC-1", "P-1")):
+            cantidad = None if etapa in ("factura", "pago") else "1"
+            origen = self.registrar(cab, documento(cab, etapa, numero, importe, cantidad, origen))["registroId"]
+        reporte = self.compras()
+        self.assertEqual(reporte["totales"], dict.fromkeys(ETAPAS.values(), importe))
+        contenido = self.descargar(AUTORIDAD, "pdf", {"periodoId": self.periodo_a, "corte": reporte["corte"]})
+        self.pdf(contenido, reporte)
+        # El texto extraído también contiene lo que cae fuera de la página. Exigir filas distintas.
+        lineas = PdfReader(BytesIO(contenido)).pages[0].extract_text().splitlines()
+        posiciones = [next(n for n, linea in enumerate(lineas) if f"{etiqueta} {importe}" in linea)
+                      for etiqueta in ETAPAS]
+        self.assertLess(posiciones[0], posiciones[-1])
 
     def descargar(self, actor, formato, filtros):
         url = RUTA + "?" + urlencode(filtros | {"formato": formato})
