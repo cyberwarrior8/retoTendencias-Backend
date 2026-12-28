@@ -13,7 +13,7 @@ GROUPS = {
     "operacional": "operacional",
     "reportes": "exportaciones indicadores imagen_minio documentos auditoria parciales publicacion qa_presupuesto contract",
     "identidad": "instituciones usuarios organizacion permisos controls oidc periodos presupuesto catalogo esquemas",
-    "edicion": "cabeceras lineas importaciones envio envio_techos",
+    "edicion": "cabeceras lineas importaciones envio envio_techos gap07",
     "aprobacion": "aprobacion_presupuesto area qa_aprobacion resoluciones",
     "plan": "avisos consolidacion dgcp versiones",
     "compras": "ordenes procesos solicitudes",
