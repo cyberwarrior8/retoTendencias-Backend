@@ -58,6 +58,29 @@ public sealed class AdministrarInstituciones(IInstituciones repository)
         return repository.GuardarAsync(actor, id, normal, LeerLogo(normal.LogoPng), ct);
     }
 
+    public Task<Institucion> PrepararAsync(SesionAutorizada actor, long id, PreparacionEjercicio datos, CancellationToken ct)
+    {
+        Autorizar(actor, "instituciones.administrar", id);
+        if (datos.RevisionEsperada <= 0)
+            throw Invalido("revisionEsperada", "Indique la revisión institucional.");
+        if (datos.Anio is < 2 or > 9999)
+            throw Invalido("anio", "Indique un ejercicio válido.");
+        var moneda = datos.Moneda?.Trim().ToUpperInvariant() ?? "";
+        if (!Monedas.Contains(moneda))
+            throw Invalido("moneda", "Seleccione una moneda admitida para el ejercicio.");
+        return repository.PrepararAsync(actor, id, datos with { Moneda = moneda }, ct);
+    }
+
+    public Task<Institucion> ActivarAsync(SesionAutorizada actor, long id, VigenciaEjercicio datos, CancellationToken ct)
+    {
+        Autorizar(actor, "instituciones.administrar", id);
+        if (datos.RevisionEsperada <= 0)
+            throw Invalido("revisionEsperada", "Indique la revisión institucional.");
+        if (datos.EjercicioId <= 0)
+            throw Invalido("ejercicioId", "Seleccione un ejercicio preparado.");
+        return repository.ActivarAsync(actor, id, datos, ct);
+    }
+
     public Task<Institucion> EstadoAsync(SesionAutorizada actor, long id, EstadoInstitucion estado, CancellationToken ct)
     {
         Autorizar(actor, "instituciones.administrar", id);

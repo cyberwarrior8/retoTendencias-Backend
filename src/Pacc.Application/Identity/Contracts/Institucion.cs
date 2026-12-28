@@ -18,6 +18,12 @@ public sealed record DatosInstitucion(string Codigo, string Nombre, string Domin
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EstadoInstitucion([property: JsonRequired] bool Activa, long RevisionEsperada);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PreparacionEjercicio(int Anio, string Moneda, long RevisionEsperada);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record VigenciaEjercicio(long EjercicioId, long RevisionEsperada);
+
 public static class Alcance
 {
     public static bool EsPlataforma(this SesionAutorizada sesion) =>

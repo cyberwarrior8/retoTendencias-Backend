@@ -107,7 +107,7 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
                 "PP002" => new FalloOperacion(409, "TRANSICION_NO_DISPONIBLE",
                     detalle: "La acción no está disponible en el estado actual."),
                 "PP004" => new FalloOperacion(422, "FECHAS_FUERA_EJERCICIO", "desde",
-                    "Ambas fechas deben pertenecer al ejercicio seleccionado."),
+                    "Use fechas del ejercicio seleccionado o del año anterior."),
                 "23505" => new FalloOperacion(409, "PERIODO_EXISTENTE", "desde",
                     "Ya existe un periodo con esas fechas en el ejercicio."),
                 _ => error

@@ -60,6 +60,22 @@ public sealed class ImportadorCatalogo(BaseInstitucional db) : IImportadorCatalo
                 }
             }
 
+            // Un ejercicio preparado en otra moneda solo es posible con el catálogo vacío.
+            // El primer precio debe esperar la activación, incluso si compite con la preparación.
+            await using (var currency = new NpgsqlCommand("""
+                SELECT EXISTS (
+                    SELECT FROM pacc.contexto c JOIN pacc.ejercicio e USING (tenant_id)
+                    WHERE c.tenant_id=$1 AND e.anio=c.anio+1 AND e.moneda<>c.moneda
+                      AND NOT EXISTS (SELECT FROM pacc.insumo i WHERE i.tenant_id=c.tenant_id)
+                )
+                """, cn, tx))
+            {
+                currency.Parameters.AddWithValue(tenant);
+                if (await currency.ExecuteScalarAsync(ct) is true)
+                    throw new FalloOperacion(409, "MONEDA_PENDIENTE", detalle:
+                        "Establezca como vigente el ejercicio preparado en otra moneda antes del primer precio.");
+            }
+
             var entrada = leer();
             if (esperada is not null)
             {

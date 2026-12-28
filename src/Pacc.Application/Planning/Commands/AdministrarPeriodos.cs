@@ -35,8 +35,8 @@ public sealed class AdministrarPeriodos(IPeriodos repo)
         actor.Exigir("periodos.administrar", actor.TenantId, null);
         if (nuevo.EjercicioId <= 0)
             throw new FalloOperacion(422, campo: "ejercicioId", detalle: "Seleccione el ejercicio.");
-        if (nuevo.Hasta < nuevo.Desde || nuevo.Desde.Year != nuevo.Hasta.Year)
-            throw new FalloOperacion(422, campo: "hasta", detalle: "Use un intervalo ordenado del mismo año.");
+        if (nuevo.Hasta < nuevo.Desde)
+            throw new FalloOperacion(422, campo: "hasta", detalle: "La fecha final debe ser igual o posterior a la inicial.");
         return repo.GuardarAsync(actor.TenantId, actor.Sujeto, nuevo, ct);
     }
 
