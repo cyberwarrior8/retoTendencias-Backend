@@ -25,6 +25,55 @@ public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? sec
     public Task<ResultadoProveedor> EjecutarAsync(Usuario usuario, CancellationToken ct) =>
         EjecutarAsync(new(usuario.Emisor, usuario.Cuenta, usuario.Correo, usuario.Sujeto, usuario.Pendiente), null, ct);
 
+    private async Task<string?> AccesoAsync(CancellationToken ct)
+    {
+        using var credenciales = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["client_id"] = "pacc-usuarios",
+            ["client_secret"] = secreto!,
+            ["grant_type"] = "client_credentials"
+        });
+        using var respuesta = await http.PostAsync(emisor + "/protocol/openid-connect/token", credenciales, ct);
+        respuesta.EnsureSuccessStatusCode();
+        var contenido = await respuesta.Content.ReadFromJsonAsync<JsonElement>(ct);
+        return contenido.GetProperty("access_token").GetString();
+    }
+
+    public async Task<bool> CerrarSesionAsync(string sesion, string sujeto, CancellationToken ct)
+    {
+        int realm = emisor.LastIndexOf("/realms/", StringComparison.Ordinal);
+        if (realm < 0 || string.IsNullOrWhiteSpace(secreto))
+            return false;
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limite.CancelAfter(TimeSpan.FromSeconds(12));
+        var token = limite.Token;
+        try
+        {
+            string? acceso = await AccesoAsync(token);
+            if (string.IsNullOrEmpty(acceso)) return false;
+
+            var raiz = emisor.Insert(realm, "/admin");
+            using var solicitud = new HttpRequestMessage(HttpMethod.Delete, raiz + "/sessions/" + Uri.EscapeDataString(sesion));
+            solicitud.Headers.Authorization = new AuthenticationHeaderValue("Bearer", acceso);
+            using var respuesta = await http.SendAsync(solicitud, token);
+            if (respuesta.StatusCode == HttpStatusCode.NoContent) return true;
+            if (respuesta.StatusCode != HttpStatusCode.NotFound) return false;
+
+            // Distinguir un cierre ya aplicado de una ruta administrativa no disponible.
+            using var consulta = new HttpRequestMessage(HttpMethod.Get, raiz + "/users/" + Uri.EscapeDataString(sujeto) + "/sessions");
+            consulta.Headers.Authorization = new AuthenticationHeaderValue("Bearer", acceso);
+            using var estado = await http.SendAsync(consulta, token);
+            if (estado.StatusCode != HttpStatusCode.OK) return false;
+            var lista = await estado.Content.ReadFromJsonAsync<JsonElement[]>(token);
+            return lista is not null && lista.All(s => s.GetProperty("id").GetString() is string id && id != sesion);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+            ex is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     private async Task<ResultadoProveedor> EjecutarAsync(Destino usuario, string? clave, CancellationToken ct)
     {
         string? sujeto = usuario.Sujeto;
@@ -38,16 +87,7 @@ public sealed class KeycloakUsuarios(HttpClient http, string emisor, string? sec
         var token = limite.Token;
         try
         {
-            using var credenciales = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["client_id"] = "pacc-usuarios",
-                ["client_secret"] = secreto,
-                ["grant_type"] = "client_credentials"
-            });
-            using var respuesta = await http.PostAsync(emisor + "/protocol/openid-connect/token", credenciales, token);
-            respuesta.EnsureSuccessStatusCode();
-            var contenido = await respuesta.Content.ReadFromJsonAsync<JsonElement>(token);
-            string? acceso = contenido.GetProperty("access_token").GetString();
+            string? acceso = await AccesoAsync(token);
             if (string.IsNullOrEmpty(acceso))
                 return new(false, sujeto, "IDP_NO_DISPONIBLE");
 

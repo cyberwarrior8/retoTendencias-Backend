@@ -38,6 +38,8 @@ class EscenarioBorrador(unittest.TestCase):
     def ejecutar(self, migration, check, dependientes=()):
         accounts = self.accounts
         passwords = {k: secrets.token_hex(24) for k in accounts.values()}
+        if getattr(self, "cierre_sesion", False):
+            passwords["OIDC_USERS"] = secrets.token_hex(24)
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp, database() as db:
             folder = Path(tmp)
             series = (migration, *dependientes)
@@ -75,6 +77,8 @@ class EscenarioBorrador(unittest.TestCase):
                 config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": "pacc-spa",
                           "ConnectionStrings__Pacc": db.connection_string, "Oidc__MembershipsPath": str(grants),
                           "NO_PROXY": "localhost,127.0.0.1"}
+                if "OIDC_USERS" in passwords:
+                    config["Oidc__UsersSecret"] = passwords["OIDC_USERS"]
                 config.update(getattr(self, "server_config", {}))
                 with server("Development", config) as self.base:
                     self.tokens = {user: sign_in(browser, issuer, user, passwords[key])["access_token"]

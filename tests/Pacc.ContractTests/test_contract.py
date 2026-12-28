@@ -155,6 +155,10 @@ class Contract(unittest.TestCase):
         self.assertEqual(self.operation["security"], [{"ContratoLocal": []}])
         session = self.document["paths"]["/api/v1/sesion"]["get"]
         self.assertEqual(session["security"], [{"PaccOidc": []}])
+        close = self.document["paths"]["/api/v1/sesion/cerrar"]["post"]
+        self.assertEqual(close["security"], [{"PaccOidc": []}])
+        self.assertNotIn("requestBody", close)
+        self.assertEqual(set(close["responses"]), {"204", "400", "401", "503"})
         self.assertEqual(get(self.base, "/api/v1/sesion", token("planificador-a"))[0], 401)
 
     def check_response(self, path, bearer, expected):

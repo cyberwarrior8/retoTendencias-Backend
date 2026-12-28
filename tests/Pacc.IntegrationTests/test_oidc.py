@@ -177,6 +177,59 @@ class Oidc(unittest.TestCase):
                     self.assertEqual(status, 401)
                     self.assertEqual(data["code"], "SESION_REQUERIDA")
 
+    def test_cierre(self):
+        passwords = {k: secrets.token_hex(24) for k in ("USER_A", "USER_B", "ADMIN_A", "OIDC_USERS")}
+        dev.LOCAL.mkdir(exist_ok=True)
+
+        def cerrar(base, token, esperado, sufijo="", datos=None):
+            headers = {"Authorization": "Bearer " + token} if token else {}
+            peticion = Request(base + SESSION + "/cerrar" + sufijo, method="POST", headers=headers, data=datos)
+            try:
+                respuesta = dev.HTTP.open(peticion, timeout=16)
+            except HTTPError as error:
+                respuesta = error
+            with respuesta:
+                self.assertEqual(respuesta.status, esperado)
+                self.assertNotIn(token or "Bearer", respuesta.read().decode())
+                if esperado == 204:
+                    self.assertEqual(respuesta.headers.get("Cache-Control"), "no-store")
+
+        with tempfile.TemporaryDirectory(dir=dev.LOCAL) as temp, database() as db:
+            folder = Path(temp)
+            db.reapply("050_cierre_sesion")
+            with keycloak(folder, passwords, lambda realm: realm.update(accessTokenLifespan=180)) as issuer, \
+                    sync_playwright() as playwright:
+                directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf-8"))
+                directory["emisor"] = issuer
+                grants = folder / "membresias.json"
+                grants.write_text(json.dumps(directory))
+                config = {"Oidc__Issuer": issuer, "Oidc__Audience": "pacc-api", "Oidc__ClientId": CLIENT,
+                          "ConnectionStrings__Pacc": db.connection_string, "Oidc__Origin": ORIGIN,
+                          "Oidc__MembershipsPath": str(grants), "NO_PROXY": "localhost,127.0.0.1"}
+                with server("Development", config | {"Oidc__UsersSecret": passwords["OIDC_USERS"]}) as base, \
+                        server("Development", config | {"Oidc__UsersSecret": ""}) as sin_proveedor:
+                    browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
+                    primero, otro = [sign_in(browser, issuer, "planificador-a", passwords["USER_A"])["access_token"]
+                                     for _ in range(2)]
+                    browser.close()
+                    entrada = "institucion.A"
+                    self.assertEqual(get(base, SESSION, primero, entrada)[0], 200)
+                    cerrar(base, None, 401)
+                    cerrar(base, primero, 400, "?sesion=otra")
+                    cerrar(base, primero, 400, datos=b'{"sesion":"otra"}')
+                    self.assertEqual(get(base, SESSION, primero, entrada)[0], 200)
+                    # Incluso sin el proveedor se corta el acceso en todos los servicios.
+                    cerrar(sin_proveedor, primero, 503)
+                    for destino in (SESSION, "/api/v1/requerimientos", "/api/v1/compras/modalidades", "/api/v1/avisos"):
+                        self.assertEqual(get(base, destino, primero, entrada)[0], 403, destino)
+                    self.assertEqual(get(base, SESSION, otro, entrada)[0], 200)
+                    cerrar(base, primero, 204)
+                    cerrar(base, primero, 204)
+                    self.assertEqual(db.sql("SELECT count(*) FROM pacc.sesion_cerrada"), "1")
+                    self.assertEqual(get(base, SESSION, primero, entrada)[0], 403)
+                    self.assertEqual(get(base, SESSION, otro, entrada)[0], 200)
+                    self.assertEqual(db.sql("SELECT has_table_privilege('pacc_app','pacc.sesion_cerrada','SELECT')"), "f")
+
     def apariencia(self, browser, issuer):
         # El formulario no recibe un identificador de cuenta para decidir su apariencia.
         page = browser.new_page(color_scheme="dark")
