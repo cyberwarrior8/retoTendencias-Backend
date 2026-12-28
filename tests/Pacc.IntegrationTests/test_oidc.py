@@ -185,7 +185,7 @@ def emisor(folder, passwords, configure, network, callback):
             theme_endpoints.pop(issuer, None)
 
 
-def sign_in(browser, issuer, username, password, second_factor=None, new_password=None):
+def sign_in(browser, issuer, username, password, second_factor=None, new_password=None, device=None):
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     endpoint = issuer + "/protocol/openid-connect/"
@@ -224,6 +224,12 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
             if (page.locator("html").get_attribute("lang") != "es"
                     or page.locator("main.access .identity-step #otp").count() != 1):
                 raise AssertionError("Segundo factor fuera del tema de PACC")
+            if device:
+                page.set_viewport_size({"width": 320, "height": 740})
+                choice = page.get_by_role("radio", name=device, exact=True)
+                choice.press("Space")
+                if not choice.is_checked() or not page.evaluate("document.documentElement.scrollWidth <= innerWidth"):
+                    raise AssertionError("Selección del segundo factor no disponible")
             code = second_factor()
             if code is None:
                 page.locator("#kc-login").click()
