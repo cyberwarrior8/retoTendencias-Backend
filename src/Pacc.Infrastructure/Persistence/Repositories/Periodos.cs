@@ -108,10 +108,29 @@ public sealed class Periodos(BaseInstitucional db) : IPeriodos
                     detalle: "La acción no está disponible en el estado actual."),
                 "PP004" => new FalloOperacion(422, "FECHAS_FUERA_EJERCICIO", "desde",
                     "Use fechas del ejercicio seleccionado o del año anterior."),
+                "PP005" when nuevo is not null => ConflictoDeFechas(nuevo, error.MessageText),
                 "23505" => new FalloOperacion(409, "PERIODO_EXISTENTE", "desde",
                     "Ya existe un periodo con esas fechas en el ejercicio."),
                 _ => error
             };
         }
     }, ct);
+
+    private static FalloOperacion ConflictoDeFechas(NuevoPeriodo nuevo, string intervalo)
+    {
+        var fechas = intervalo.Split('/');
+        if (fechas.Length != 2 ||
+            !DateOnly.TryParseExact(fechas[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var desde) ||
+            !DateOnly.TryParseExact(fechas[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var hasta))
+            return new FalloOperacion(409, "PERIODO_SOLAPADO", "desde", "Revisa el periodo que coincide con estas fechas.");
+
+        var rango = FormattableString.Invariant($"{desde:dd/MM/yyyy} – {hasta:dd/MM/yyyy}");
+        if (nuevo.Desde == desde && nuevo.Hasta == hasta)
+            return new FalloOperacion(409, "PERIODO_EXISTENTE", "desde", $"Ya existe un periodo con esas fechas ({rango}).");
+        if (nuevo.Desde == hasta || nuevo.Hasta == desde)
+            return new FalloOperacion(409, "PERIODO_LIMITE_COMPARTIDO", "desde",
+                $"El periodo {rango} incluye el día del límite compartido. Elige fechas sin días en común.");
+        return new FalloOperacion(409, "PERIODO_SOLAPADO", "desde",
+            $"Las fechas se superponen con el periodo {rango}. Elige fechas sin días en común.");
+    }
 }

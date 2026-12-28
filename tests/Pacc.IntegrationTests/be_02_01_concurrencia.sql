@@ -45,6 +45,36 @@ BEGIN
     END;
     PERFORM FROM dblink_get_result('b') AS b(resultado text);
     PERFORM dblink_exec('b','ROLLBACK');
+    -- Solo se comparte el último día. La lectura de B debe detectar la confirmación de A.
+    PERFORM dblink_exec('a',inicio);
+    PERFORM dblink_exec('b',inicio);
+    PERFORM FROM dblink('a',format($alta$
+        SELECT pacc.gestionar_periodo(101,'administrador','crear',NULL,NULL,%s,%L,%L,NULL)
+    $alta$,actual.ejercicio_id,actual.desde-30,actual.desde-15)) AS a(id bigint);
+    IF dblink_send_query('b',format($alta$
+        SELECT pacc.gestionar_periodo(101,'administrador','crear',NULL,NULL,%s,%L,%L,NULL)
+    $alta$,actual.ejercicio_id,actual.desde-15,actual.desde-1)) <> 1 THEN
+        RAISE EXCEPTION 'No se inició el alta';
+    END IF;
+    fin := clock_timestamp()+interval '5 seconds';
+    WHILE NOT (pid_a=ANY(pg_blocking_pids(pid_b))) LOOP
+        IF clock_timestamp()>fin OR dblink_is_busy('b')=0 THEN
+            RAISE EXCEPTION 'La segunda alta no esperó la confirmación';
+        END IF;
+        PERFORM pg_sleep(0.01);
+    END LOOP;
+    PERFORM dblink_exec('a','COMMIT');
+    BEGIN
+        PERFORM FROM dblink_get_result('b') AS b(id bigint);
+        RAISE EXCEPTION 'Se guardaron dos periodos incompatibles';
+    EXCEPTION WHEN SQLSTATE 'PP005' THEN NULL;
+    END;
+    PERFORM FROM dblink_get_result('b') AS b(id bigint);
+    PERFORM dblink_exec('b','ROLLBACK');
+    IF (SELECT count(*) FROM pacc.periodo WHERE tenant_id=101 AND ejercicio_id=actual.ejercicio_id
+        AND desde<=actual.desde-15 AND hasta>=actual.desde-15) <> 1 THEN
+        RAISE EXCEPTION 'El día en disputa debe pertenecer a un único periodo';
+    END IF;
     PERFORM dblink_disconnect('a');
     PERFORM dblink_disconnect('b');
 END $$;
