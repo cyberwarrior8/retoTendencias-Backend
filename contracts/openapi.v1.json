@@ -16094,9 +16094,14 @@
           "moneda": {
             "enum": [
               "DOP",
-              "USD"
+              "USD",
+              null
             ],
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "DOP o USD en el alta. Al editar, null conserva la moneda de un ejercicio existente."
           },
           "parametros": {
             "type": "object"
@@ -17013,6 +17018,35 @@
         }
       },
       "EjercicioFiscal": {
+        "required": [
+          "ejercicioId",
+          "anio",
+          "moneda"
+        ],
+        "type": "object",
+        "properties": {
+          "ejercicioId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "anio": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "moneda": {
+            "type": "string"
+          }
+        }
+      },
+      "EjercicioInstitucional": {
         "required": [
           "ejercicioId",
           "anio",
@@ -18135,7 +18169,8 @@
           "moneda",
           "parametros",
           "logoPng",
-          "revision"
+          "revision",
+          "ejercicios"
         ],
         "type": "object",
         "properties": {
@@ -18194,6 +18229,12 @@
               "string"
             ],
             "format": "int64"
+          },
+          "ejercicios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EjercicioInstitucional"
+            }
           },
           "administrador": {
             "oneOf": [

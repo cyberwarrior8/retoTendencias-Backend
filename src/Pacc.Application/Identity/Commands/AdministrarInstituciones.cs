@@ -36,7 +36,7 @@ public sealed class AdministrarInstituciones(IInstituciones repository)
             Codigo = datos.Codigo?.Trim().ToUpperInvariant() ?? "",
             Nombre = datos.Nombre?.Trim() ?? "",
             Dominio = datos.Dominio?.Trim().ToLowerInvariant() ?? "",
-            Moneda = datos.Moneda?.Trim().ToUpperInvariant() ?? ""
+            Moneda = datos.Moneda?.Trim().ToUpperInvariant()
         };
         if (!Regex.IsMatch(normal.Codigo, @"\A[A-Z0-9_-]{1,32}\z"))
             throw Invalido("codigo", "Use de 1 a 32 letras, dígitos, guiones o guiones bajos.");
@@ -47,7 +47,8 @@ public sealed class AdministrarInstituciones(IInstituciones repository)
             throw Invalido("dominio", "Indique el dominio sin esquema ni puerto.");
         if (normal.Anio is < 1 or > 9999)
             throw Invalido("anio", "Indique un ejercicio válido.");
-        if (!Monedas.Contains(normal.Moneda))
+        // Al editar, null conserva la moneda registrada, también para códigos anteriores al catálogo.
+        if (normal.Moneda is null ? id is null : !Monedas.Contains(normal.Moneda))
             throw Invalido("moneda", "Seleccione una moneda admitida para el ejercicio.");
         if (normal.Parametros is null || normal.Parametros.Count > 50 ||
             normal.Parametros.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Key.Length > 64 ||
