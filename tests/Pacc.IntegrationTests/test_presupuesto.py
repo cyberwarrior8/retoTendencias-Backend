@@ -89,12 +89,25 @@ class Presupuesto(unittest.TestCase):
         edited = self.request(old, 200, data | {"nombre": "Proyecto corregido"}, "PUT")
         self.assertNotEqual(created["id"], edited["id"])
         self.request(old, 409, data, "PUT")
+        self.assertEqual(db.sql("""SELECT nombre,activo FROM pacc.proyecto
+            WHERE tenant_id=101 AND ejercicio_id=1001 AND codigo='PR-02' ORDER BY proyecto_id"""),
+            "Nuevo proyecto|f\nProyecto corregido|t")
         combo = FISCAL + "/clasificaciones"
         details = dict(catalog["clasificaciones"][0])
         details.pop("clasificacionId")
         self.request(combo, 422, details | {"codigoAuxiliar": "EXCLUSIVO-B"}, "POST")
         self.request(combo, 422, details | {"proyectoId": ref_b["proyectoId"]}, "POST")
         self.request(combo, 422, details | {"proyectoId": created["id"]}, "POST")
+        # Un código igual en 2027 o en otra institución no autoriza combinar sus identificadores.
+        other_year_catalog = self.request(BASE + "/1002/clasificadores")
+        other_year = other_year_catalog["clasificaciones"][0]["proyectoId"]
+        before = self.request(CATALOGO)
+        self.request(combo, 422, details | {"proyectoId": other_year}, "POST")
+        for foreign in (other, other_year_catalog):
+            wrong_parent = next(c["id"] for c in foreign["clasificadores"] if c["tipo"] == "subprograma")
+            self.request(CATALOGO + "/actividad", 422, data | {"padreId": wrong_parent}, "POST")
+        self.assertEqual(self.request(CATALOGO), before)
+        self.assertEqual(self.request(BASE + "/1002/clasificadores"), other_year_catalog)
         new = self.request(combo, 201, details | {"proyectoId": None}, "POST")
         route = combo + "/" + str(new["clasificacionId"])
         self.request(route, 409, details, "PUT")
@@ -121,7 +134,6 @@ class Presupuesto(unittest.TestCase):
         dept = inst | {"nivel": "DEPARTAMENTAL", "departamentoId": 11, "monto": "100.00"}
         proj = inst | {"nivel": "PROYECTO", "proyectoId": project, "monto": "60.00"}
         self.request(TECHO, 422, dept | {"departamentoId": 22}, "POST", "a")
-        other_year = self.request(BASE + "/1002/clasificadores")["clasificaciones"][0]["proyectoId"]
         for invalid in [ref_b["proyectoId"], other_year, created["id"]]:
             self.request(TECHO, 422, proj | {"proyectoId": invalid}, "POST", "a")
             self.request(SALDO + "11&proyectoId=" + str(invalid), 422, user="a")
