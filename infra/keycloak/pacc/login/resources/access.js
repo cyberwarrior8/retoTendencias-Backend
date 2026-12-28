@@ -128,7 +128,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
   }
-  byId("description").textContent = "Ingresa con tu cuenta.";
+  byId("description").hidden = true;
   form.hidden = false;
   paintTheme(context?.theme);
   if (context?.theme === "system") system.addEventListener("change", () => paintTheme(context.theme));
@@ -139,8 +139,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (context) {
     main.dataset.entry = platform ? "platform" : "institution";
     document.querySelector("h1").textContent = platform ? "Acceso de plataforma" : "Acceso institucional";
-    byId("description").textContent = platform ? "Ingresa con tu cuenta de administración de plataforma."
-      : "Identifica tu institución e ingresa con tu cuenta.";
   }
   toggle.addEventListener("click", () => {
     const reveal = password.type === "password";

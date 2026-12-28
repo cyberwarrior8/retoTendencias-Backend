@@ -31,13 +31,13 @@
       <div class="entry-field">
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg>
         <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"
-          required maxlength="254" value="${(login.username!'')}" placeholder="Usuario o correo">
+          required maxlength="254" value="${(login.username!'')}">
       </div>
     </#if>
     <label for="password">Contraseña</label>
     <div class="entry-field">
       <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
-      <input id="password" type="password" name="password" autocomplete="current-password" required placeholder="Contraseña">
+      <input id="password" type="password" name="password" autocomplete="current-password" required>
       <button class="reveal" type="button" aria-label="Mostrar contraseña" aria-controls="password">
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" hidden d="m3 3 18 18"/></svg>
       </button>
