@@ -1,0 +1,62 @@
+name: QA-SMTP-01 en macOS
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  rechazo:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      PACC_GATEWAY: '1'
+      PACC_TEST_RELEASE: '1'
+      NO_PROXY: localhost,127.0.0.1
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          path: backend
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: cyberwarrior8/retoTendencias-Frontend
+          ref: main
+          persist-credentials: false
+          path: portal
+      - name: Registrar las dos versiones
+        run: |
+          sw_vers
+          git -C backend rev-parse HEAD
+          git -C portal rev-parse HEAD
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.11.1'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Preparar Docker para los servicios desechables
+        run: |
+          brew install colima docker docker-compose
+          mkdir -p "$HOME/.docker/cli-plugins"
+          ln -s "$(brew --prefix)/bin/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          colima start --vm-type vz --cpu 3 --memory 6 --disk 24
+          docker info --format '{{.ServerVersion}}'
+          docker compose version
+      - name: Preparar el navegador, la API y el portal
+        run: |
+          python -m pip install playwright==1.66.1
+          python -m playwright install chromium
+          (cd portal && npm ci && npx playwright install chromium)
+          cd backend
+          python -B infra/dev.py init
+          dotnet build Pacc.sln -c Release
+      - name: Rechazo, agotamiento y recuperación con Mailpit
+        working-directory: backend
+        run: python -B tests/Pacc.IntegrationTests/test_avisos.py -v
+      - name: CU-030 y conciliación en PostgreSQL
+        working-directory: portal
+        run: python -B tests/fixtures/cu030.py ../backend

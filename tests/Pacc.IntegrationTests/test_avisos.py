@@ -4,9 +4,11 @@ import socket
 import subprocess
 import time
 import unittest
+from unittest.mock import Mock, patch
 from urllib.error import URLError
 
 from escenario_aprobacion import A, ADMIN, AJENO, B, DIRECTOR, OTRO, PRESUPUESTO, EscenarioAprobacion
+from escenario_smtp import PuertoOcupado, ensayar_sin_smtp, rechazado
 from test_cabeceras import dev, operation
 from test_envio import CONTEXT
 
@@ -24,15 +26,39 @@ def wait_for(probe, timeout=18):
         time.sleep(0.2)
 
 
+class PreparacionSmtp(unittest.TestCase):
+    def test_solo_acepta_rechazo_explicito(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            self.assertFalse(rechazado(port))
+        self.assertTrue(rechazado(port))
+        for error in (TimeoutError(), ConnectionResetError()):
+            with patch("socket.create_connection", side_effect=error):
+                self.assertFalse(rechazado(port))
+
+    def test_repite_solo_la_preparacion_con_entornos_separados(self):
+        case, flow = Mock(), Mock()
+        case.ejecutar.side_effect = lambda migration, start: start(object())
+        with patch("escenario_smtp.rechazado", side_effect=[False, True]):
+            ensayar_sin_smtp(case, {}, flow)
+        self.assertEqual(case.ejecutar.call_count, 2)
+        flow.assert_called_once()
+        case.reset_mock()
+        with patch("escenario_smtp.rechazado", return_value=False), self.assertRaises(PuertoOcupado):
+            ensayar_sin_smtp(case, {}, flow)
+        self.assertEqual(case.ejecutar.call_count, 3)
+        flow.assert_called_once()
+        case.reset_mock()
+        flow.side_effect = AssertionError("Entrega incierta")
+        with patch("escenario_smtp.rechazado", return_value=True), self.assertRaisesRegex(AssertionError, "incierta"):
+            ensayar_sin_smtp(case, {}, flow)
+        case.ejecutar.assert_called_once()
+
+
 class Avisos(EscenarioAprobacion):
     def test_avisos(self):
-        # Reservar el puerto sin escuchar durante el arranque de Keycloak y los servicios.
-        self.reserved = socket.socket()
-        self.addCleanup(self.reserved.close)
-        self.reserved.bind(("127.0.0.1", 0))
-        self.port = self.reserved.getsockname()[1]
-        self.server_config = {"Avisos__TodasActivas": "true",
-                              "Avisos__Puerto": str(self.port)}
         self.image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "mailpit"],
                                              cwd=dev.ROOT, text=True).strip()
         # Descargar antes de que empiece el plazo de los reintentos de correo.
@@ -41,7 +67,7 @@ class Avisos(EscenarioAprobacion):
             subprocess.run(["docker", "pull", self.image], check=True)
         self.container = None
         try:
-            self.ejecutar("026_avisos", self.check_flow)
+            ensayar_sin_smtp(self, {"Avisos__TodasActivas": "true"}, self.check_flow)
         finally:
             self.stop_mail()
 
@@ -53,19 +79,7 @@ class Avisos(EscenarioAprobacion):
         except OSError:
             return False
 
-    def smtp_refused(self):
-        # Docker Desktop puede mantener el puerto publicado un tiempo tras detener el contenedor.
-        # Un corte tras aceptar la conexión no equivale a un rechazo previo a la entrega.
-        try:
-            with socket.create_connection(("127.0.0.1", self.port), timeout=3):
-                return False
-        except ConnectionRefusedError:
-            return True
-        except OSError:
-            return False
-
     def start_mail(self):
-        self.reserved.close()
         self.container = subprocess.check_output(["docker", "run", "--rm", "-d",
             "-p", f"127.0.0.1:{self.port}:1025", "-p", "127.0.0.1::8025", self.image],
             text=True).strip()
@@ -120,7 +134,6 @@ class Avisos(EscenarioAprobacion):
         self.request(DIRECTOR, 422, NOTICES + "?limite=101")
         self.request(DIRECTOR, 422, NOTICES + "?antesDe=0")
         # El primer intento falla con el simulador apagado. El aviso ya está disponible.
-        wait_for(self.smtp_refused)
         self.asignar(None)
         route = self.enviar()
         self.assertEqual(self.request(ADMIN, 200, gestion), {"sinAsignar": 1, "pendientes": 0, "fallidos": 0})
@@ -179,7 +192,8 @@ class Avisos(EscenarioAprobacion):
 
         # La aprobación permanece confirmada aunque se agoten los reintentos.
         self.stop_mail()
-        wait_for(self.smtp_refused)
+        # Docker puede tardar en retirar la publicación del puerto.
+        wait_for(lambda: rechazado(self.port))
         approve = operation({"accion": "AprobarArea", "revisionEsperada": 3})
         receipt = self.request(DIRECTOR, 200, route + "/acciones", "POST", approve)
         self.assertEqual(receipt["estado"], "aprobado_area")
