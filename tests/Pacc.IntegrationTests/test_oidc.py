@@ -202,6 +202,8 @@ class Oidc(unittest.TestCase):
                 page.emulate_media(color_scheme="dark")
                 page.goto(issuer + "/protocol/openid-connect/auth?" + urlencode(params))
                 page.locator('main[data-entry="platform"]').wait_for(timeout=8000)
+                self.assertEqual(page.locator('main a:not(#restart)').count(), 0)
+                self.assertEqual(page.locator("#institution").count(), 0)
                 page.wait_for_function("!!window.firstScheme", timeout=3000)
                 self.assertEqual(page.evaluate("window.firstScheme"), expected)
                 self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"), expected)

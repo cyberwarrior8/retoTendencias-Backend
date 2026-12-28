@@ -36,7 +36,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const password = byId("password");
   const submit = byId("kc-login");
   const field = byId("institution");
-  const link = document.querySelector(".entry-switch");
   const toggle = document.querySelector('[aria-controls="password"]');
 
   // Keycloak conserva tab_id al volver a mostrar la pantalla después de un error.
@@ -53,8 +52,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!/^(plataforma|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(entry) ||
           callback.pathname !== "/callback" || !["http:", "https:"].includes(callback.protocol))
         throw new Error("Entrada inválida");
-      const route = query.get("pacc_destino") || "";
-      const context = { entry, theme, origin: callback.origin, route: /^#[a-z0-9-]+$/.test(route) ? route : "" };
+      const context = { entry, theme };
       if (tab) remember(context);
       return context;
     }
@@ -88,12 +86,6 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector("h1").textContent = platform ? "Acceso de plataforma" : "Acceso institucional";
     byId("description").textContent = platform ? "Ingresa con tu cuenta de administración de plataforma."
       : "Identifica tu institución e ingresa con tu cuenta.";
-    link.href = context.origin + (platform ? "/institucion" : "/plataforma") + context.route;
-    link.querySelector("span").textContent = platform ? "Acceso institucional" : "Acceso de plataforma";
-    link.querySelector("path").setAttribute("d", platform
-      ? "M2 9l10-6 10 6H2zm3 3v6m4.7-6v6m4.6-6v6m4.7-6v6M2 21h20"
-      : "M12 2 3.5 5v6c0 5 3.5 9 8.5 11 5-2 8.5-6 8.5-11V5L12 2Zm-3.5 10 2.4 2.5 4.8-5");
-    link.hidden = false;
   }
   toggle.addEventListener("click", () => {
     const reveal = password.type === "password";

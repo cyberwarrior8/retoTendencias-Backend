@@ -170,19 +170,6 @@ button.primary:hover { background: var(--fill-hover); }
   border-color: transparent;
   cursor: not-allowed;
 }
-.entry-switch {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  margin: 28px auto 0;
-  min-height: 44px;
-  color: var(--accent);
-  text-decoration: none;
-  font-weight: 500;
-  font-size: .9375rem;
-}
-.entry-switch:hover, .entry-switch:active { text-decoration: underline; }
 :where(:root[data-theme="dark"]) .access-scene { background-color: #1c3455; background-blend-mode: luminosity; color: #fff; }
 :where(:root[data-theme="dark"]) .access-scene::before { content: ""; position: absolute; inset: 0; background: #08192f99; z-index: -1; }
 :where(:root[data-theme="dark"]) .access-scene { isolation: isolate; position: relative; }

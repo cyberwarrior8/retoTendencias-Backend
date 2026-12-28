@@ -69,10 +69,6 @@
           </button>
           <noscript>Activa JavaScript para continuar con el acceso.</noscript>
         </form>
-        <a class="entry-switch" hidden>
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path/></svg>
-          <span></span>
-        </a>
       </div>
     </section>
   </main>
