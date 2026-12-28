@@ -213,6 +213,9 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
         if new_password is not None:
             step = "cambio de clave"
             page.locator("#password-new").wait_for(timeout=10000)
+            if (page.locator("#password-new").get_attribute("placeholder") != "Distinta de la temporal"
+                    or "distinta de la temporal" in page.locator(".access-panel").inner_text().lower()):
+                raise RuntimeError("La ayuda para la nueva contraseña debe estar dentro del campo")
             if not new_password:
                 return None
             page.locator("#password-new").fill(new_password)

@@ -1,14 +1,14 @@
 <#import "pacc-brand.ftl" as pacc>
 <@pacc.screen title="Nueva contraseña | PACC">
   <h1>Crea tu contraseña</h1>
-  <p>Elige una contraseña personal distinta de la temporal para continuar.</p>
   <#if message?has_content && message.type == 'error'>
     <p role="alert">No se pudo cambiar la contraseña. Comprueba que coincidan y que no hayas usado la misma antes.</p>
   </#if>
   <form id="kc-passwd-update-form" action="${url.loginAction}" method="post">
     <label for="password-new">Nueva contraseña</label>
     <div class="entry-field">
-      <input id="password-new" name="password-new" type="password" autocomplete="new-password" required autofocus>
+      <input id="password-new" name="password-new" type="password" autocomplete="new-password"
+        placeholder="Distinta de la temporal" aria-description="Usa una contraseña distinta de la temporal." required autofocus>
     </div>
     <label for="password-confirm">Confirmar contraseña</label>
     <div class="entry-field">

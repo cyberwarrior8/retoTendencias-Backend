@@ -40,6 +40,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const input = document.querySelector("#kc-totp-settings-form #" + id);
       const label = input?.closest(".pf-v5-c-form__group")?.querySelector("label");
       if (label) label.htmlFor = id;
+      if (input && id === "userLabel") input.placeholder = "Ej. Teléfono de trabajo";
     }
     if (main?.dataset.portal === "pacc") {
       const platform = initial.entry === "plataforma";
