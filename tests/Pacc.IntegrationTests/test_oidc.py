@@ -30,6 +30,17 @@ CALLBACK = ORIGIN + "/callback"
 CLIENT = "pacc-spa"
 
 
+def retirar(*args):
+    # Conservar el error principal si también falla Docker durante la limpieza.
+    anterior = sys.exc_info()[1]
+    try:
+        subprocess.run(["docker", *args], check=True, stdout=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        if anterior is None:
+            raise
+        print("No se pudo completar la limpieza del ensayo de Keycloak", file=sys.stderr)
+
+
 @contextmanager
 def imagen_ensayo(image):
     if os.getenv("PACC_TEST_KC_PREPARADO") != "1":
@@ -52,12 +63,12 @@ def imagen_ensayo(image):
                 raise RuntimeError("No se pudo preparar la imagen temporal de Keycloak")
             prepared = subprocess.check_output(["docker", "commit", build], text=True).strip()
         finally:
-            subprocess.run(["docker", "rm", "--force", build], check=True, stdout=subprocess.DEVNULL)
+            retirar("rm", "--force", build)
 
         yield prepared, ["start", "--optimized", "--http-enabled=true", "--hostname-strict=false", "--cache=local"]
     finally:
         if prepared:
-            subprocess.run(["docker", "image", "rm", prepared], check=True, stdout=subprocess.DEVNULL)
+            retirar("image", "rm", prepared)
 
 
 @contextmanager
@@ -113,7 +124,7 @@ def iniciar_keycloak(folder, passwords, configure, network, image, command):
     finally:
         # --rm puede haber retirado ya el contenedor al fallar el servidor.
         # Un error de limpieza no debe sustituir la causa del fallo del ensayo.
-        subprocess.run(["docker", "stop", container], check=sys.exc_info()[0] is None, stdout=subprocess.DEVNULL)
+        retirar("stop", container)
 
 
 def sign_in(browser, issuer, username, password, second_factor=None, new_password=None):
