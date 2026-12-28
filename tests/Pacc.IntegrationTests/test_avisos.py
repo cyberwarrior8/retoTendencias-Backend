@@ -130,7 +130,8 @@ class Avisos(EscenarioAprobacion):
             if error.returncode == 125 and re.search(rf"{re.escape(address)}(?!\d)", detail) and any(cause in detail for cause in (
                     "port is already allocated", "address already in use", "only one usage of each socket address")):
                 raise PuertoOcupado(address) from error
-            error.add_note(error.stderr or "No se pudo iniciar el simulador de correo")
+            if hasattr(error, "add_note"):
+                error.add_note(error.stderr or "No se pudo iniciar el simulador de correo")
             raise
         address = subprocess.check_output(["docker", "port", self.container, "8025/tcp"], text=True)
         self.ui = int(address.strip().rsplit(":", 1)[1])
