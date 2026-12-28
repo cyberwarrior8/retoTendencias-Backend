@@ -2,6 +2,7 @@
 import base64
 from contextlib import contextmanager
 from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from threading import Thread
 import unittest
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
@@ -27,7 +29,7 @@ from test_contract import get, server, local_url, theme_endpoints
 
 SESSION = "/api/v1/sesion"
 ORIGIN = "http://localhost:5173"
-CALLBACK = ORIGIN + "/callback"
+RETORNOS = {}
 CLIENT = "pacc-spa"
 
 
@@ -110,8 +112,45 @@ def proveedor_docker(image, config, api, network):
         retirar("stop", container)
 
 
+class Retorno(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        # La URL de retorno contiene datos de la sesión. No registrarla.
+        pass
+
+    def do_GET(self):
+        self.send_response(200 if self.path.partition("?")[0] == "/callback" else 404)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+@contextmanager
+def retorno_temporal():
+    # El navegador sigue el 302 de Keycloak. No depender de un portal en localhost:5173.
+    with ThreadingHTTPServer(("127.0.0.1", 0), Retorno) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/callback"
+        finally:
+            server.shutdown()
+            worker.join()
+
+
 @contextmanager
 def keycloak(folder, passwords, configure=None, network=None):
+    with retorno_temporal() as callback, emisor(folder, passwords, configure, network, callback) as issuer:
+        RETORNOS[issuer] = callback
+        try:
+            yield issuer
+        finally:
+            RETORNOS.pop(issuer, None)
+
+
+@contextmanager
+def emisor(folder, passwords, configure, network, callback):
     # Usar la misma imagen fijada en Compose y un realm sin datos persistentes.
     image = subprocess.check_output(dev.COMPOSE + ["config", "--images", "keycloak"],
                                     cwd=ROOT, text=True).strip()
@@ -119,6 +158,8 @@ def keycloak(folder, passwords, configure=None, network=None):
     realm["accessTokenLifespan"] = 12
     if configure is not None:
         configure(realm)
+    client = next(item for item in realm["clients"] if item["clientId"] == CLIENT)
+    client["redirectUris"].append(callback)
     config = folder / "pacc-realm.json"
     config.write_text(json.dumps(realm))
     api = local_url()
@@ -148,7 +189,8 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     endpoint = issuer + "/protocol/openid-connect/"
-    common = {"client_id": CLIENT, "redirect_uri": CALLBACK}
+    callback = RETORNOS[issuer]
+    common = {"client_id": CLIENT, "redirect_uri": callback}
     params = common | {"response_type": "code", "scope": "openid", "state": state,
                        "code_challenge": challenge, "code_challenge_method": "S256"}
     page = browser.new_page()
@@ -158,7 +200,6 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
         # navegador pueden incluir parámetros de autorización o datos de prueba.
         page.on("response", lambda response: responses.append(response.status)
                 if response.request.is_navigation_request() else None)
-        page.route(CALLBACK + "**", lambda route: route.fulfill(status=200, body="OK"))
         page.goto(endpoint + "auth?" + urlencode(params), wait_until="domcontentloaded")
         if not page.url.startswith(issuer + "/"):
             raise RuntimeError("Emisor inesperado")
@@ -182,13 +223,13 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
             page.locator("#otp").wait_for(timeout=10000)
             code = second_factor()
             if code is None:
-                if page.url.startswith(CALLBACK):
+                if page.url.startswith(callback):
                     raise RuntimeError("Se concedió acceso antes del segundo factor")
                 return None
             page.locator("#otp").fill(code)
             page.locator("#kc-login").click()
         step = "retorno"
-        page.wait_for_url(CALLBACK + "**", timeout=10000)
+        page.wait_for_url(callback + "**", timeout=10000)
         redirect = page.url
     except Exception as exc:
         error = type(exc).__name__
@@ -196,6 +237,8 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
                            f"({step}, {error}, HTTP {responses[-5:]})") from None
     finally:
         page.close()
+    if redirect.partition("?")[0] != callback:
+        raise RuntimeError("Destino de retorno inesperado")
     result = parse_qs(urlsplit(redirect).query)
     if result.get("state") != [state] or "code" not in result:
         raise RuntimeError("El proveedor no confirmó el acceso")
@@ -206,6 +249,19 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
 
 
 class Oidc(unittest.TestCase):
+    def test_retorno_aislado(self):
+        with retorno_temporal() as callback, retorno_temporal() as otro:
+            self.assertNotEqual(callback, otro)
+            self.assertEqual(urlsplit(callback).hostname, "127.0.0.1")
+            with dev.HTTP.open(callback + "?prueba=1", timeout=2) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(), b"")
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+            with self.assertRaises(HTTPError) as error:
+                dev.HTTP.open(otro + "-incorrecto", timeout=2)
+            with error.exception as response:
+                self.assertEqual(response.code, 404)
+
     def test_session(self):
         passwords = {k: secrets.token_hex(24) for k in ("USER_A", "USER_B", "ADMIN_A")}
         dev.LOCAL.mkdir(exist_ok=True)
@@ -333,7 +389,7 @@ class Oidc(unittest.TestCase):
         try:
             for theme, expected in [(None, "light"), ("auto", "light"), ("light", "light"),
                                     ("dark", "dark"), ("system", "dark")]:
-                params = {"client_id": CLIENT, "redirect_uri": CALLBACK, "response_type": "code",
+                params = {"client_id": CLIENT, "redirect_uri": RETORNOS[issuer], "response_type": "code",
                           "scope": "openid", "state": secrets.token_urlsafe(32), "pacc_entrada": "plataforma",
                           "code_challenge": secrets.token_urlsafe(32), "code_challenge_method": "S256"}
                 if theme:
