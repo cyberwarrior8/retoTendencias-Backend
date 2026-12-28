@@ -120,7 +120,11 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(counts(), before)
         self.assertFalse(self.request(platform, 200, path)["activa"])
         self.assertEqual(lookup("centro"), {"codigo": "OTRA"})
-        self.request(platform, 200, other_path, "PUT", other | {"revisionEsperada": 2})
+        self.request(platform, 200, other_path + "/estado", "PUT", {"activa": False, "revisionEsperada": 2})
+        conflict("codigo", enable, path + "/estado")
+        self.assertEqual(lookup("centro"), {"codigo": None})
+        self.request(platform, 200, other_path + "/estado", "PUT", {"activa": True, "revisionEsperada": 3})
+        self.request(platform, 200, other_path, "PUT", other | {"revisionEsperada": 4})
         self.request(platform, 200, path + "/estado", "PUT", enable)
         self.assertEqual(lookup("centro"), {"codigo": "CENTRO"})
         self.assertEqual(lookup("otra"), {"codigo": "OTRA"})
@@ -137,15 +141,23 @@ class Instituciones(unittest.TestCase):
         self.request(platform, 200, legacy_path, "PUT", enable)
         self.assertEqual(lookup("ſede"), {"codigo": "SUR"})
 
+        # Un nombre que se convierte a un código solo en mayúsculas también se protege al reactivar.
+        capital = self.request(platform, 201, ROUTE, "POST", create("INTEC", "Universidad", "intec"))
+        capital_path = f"{ROUTE}/{capital['tenantId']}/estado"
+        self.request(platform, 200, capital_path, "PUT", {"activa": False, "revisionEsperada": 1})
+        self.request(platform, 201, ROUTE, "POST", create("OESTE", "ıntec", "oeste"))
+        conflict("codigo", enable, capital_path)
+        self.assertEqual(lookup("ıntec"), {"codigo": "OESTE"})
+
         # Dos ediciones de filas diferentes compiten por el mismo nombre de entrada.
         def edit(pair):
-            url, data = pair
+            url, data, revision = pair
             return self.request(platform, (200, 409), url, "PUT",
-                                data | {"nombre": "Distrito", "revisionEsperada": 3})
+                                data | {"nombre": "Distrito", "revisionEsperada": revision})
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(edit, [(path, first), (other_path, other)]))
-        [winner] = [r for r in results if r.get("revision") == 4]
+            results = list(pool.map(edit, [(path, first, 3), (other_path, other, 5)]))
+        [winner] = [r for r in results if r.get("revision") in (4, 6)]
         self.assertEqual(sum(r.get("code") == "ACCESO_AMBIGUO" for r in results), 1)
         self.assertEqual(lookup("Distrito"), {"codigo": winner["codigo"]})
         self.assertEqual([r["tenantId"] for r in self.request("admin-a", 200)], [101])
