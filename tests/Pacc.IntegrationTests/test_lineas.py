@@ -158,7 +158,7 @@ class Lineas(EscenarioBorrador):
             SET LOCAL pacc.correlacion='referencias';"""
         uid = int(db.sql(context + """
             INSERT INTO pacc.usuario(tenant_id,nombre,correo,departamento_id,emisor,sujeto,estado,resultado,actor)
-            VALUES(101,'Responsable','responsable@example.invalid',11,'demo','responsable','activo','ALTA_DEMO','demo')
+            VALUES(101,'Mara Torres','responsable@example.invalid',11,'demo','responsable','activo','ALTA_DEMO','demo')
             RETURNING usuario_id;
             COMMIT;"""))
         user = f"/api/v1/usuarios/{uid}"
@@ -169,6 +169,7 @@ class Lineas(EscenarioBorrador):
 
         def rejected(header, field):
             detail = ROUTE + "/" + header["requerimientoId"]
+            self.assertEqual(self.request(A, 200, detail), header)
             problem = self.request(A, 422, detail + "/lineas", "PUT", save(1, line))
             self.assertEqual(problem["code"], "REFERENCIA_NO_DISPONIBLE")
             self.assertIn(field, problem["errors"])
@@ -177,10 +178,13 @@ class Lineas(EscenarioBorrador):
 
         # El responsable de la cabecera no ocupa un cargo del organigrama. El traslado es válido.
         header = create("responsableId", uid)
-        move = {"nombre": "Responsable", "departamentoId": 12, "revisionEsperada": 1}
+        self.assertEqual((header["responsableId"], header["responsable"]), (uid, "Mara Torres"))
+        move = {"nombre": "Mara Torres", "departamentoId": 12, "revisionEsperada": 1}
         moved = self.request(ADMIN, 200, user, "PUT", move)
-        rejected(header, "responsableId")
+        # La referencia pertenece al borrador. El nombre se consulta dentro del departamento actual.
+        rejected(header | {"responsable": None}, "responsableId")
         self.request(ADMIN, 200, user, "PUT", move | {"departamentoId": 11, "revisionEsperada": moved["revision"]})
+        self.assertEqual(self.request(A, 200, ROUTE + "/" + header["requerimientoId"]), header)
         for state in ("pendiente='recuperar'", "pendiente=NULL,estado='desactivado'"):
             db.sql(context + f"""UPDATE pacc.usuario SET {state},revision=revision+1
                 WHERE tenant_id=101 AND usuario_id={uid}; COMMIT;""")
