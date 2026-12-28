@@ -11,11 +11,6 @@ class PuertoOcupado(Exception):
 def rechazado(port):
     # En macOS un puerto ligado sin listen() puede agotar el plazo en vez de rechazar.
     try:
-        with socket.socket() as probe:
-            probe.bind((HOST, port))
-    except OSError:
-        return False
-    try:
         with socket.create_connection((HOST, port), timeout=3):
             return False
     except ConnectionRefusedError:
@@ -25,6 +20,12 @@ def rechazado(port):
 
 
 def comprobar_rechazo(port):
+    # Solo el puerto nuevo debe admitir bind. Tras parar Mailpit puede quedar TIME_WAIT.
+    try:
+        with socket.socket() as probe:
+            probe.bind((HOST, port))
+    except OSError as error:
+        raise PuertoOcupado(f"El puerto de ensayo {port} ya está en uso") from error
     if not rechazado(port):
         raise PuertoOcupado(f"No se confirmó el rechazo SMTP local en {port}")
 
