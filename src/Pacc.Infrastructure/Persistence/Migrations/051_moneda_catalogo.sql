@@ -1,5 +1,15 @@
 -- DEC-04. El precio de catálogo pertenece a la institución y no tiene tipo de cambio.
 -- Serializar la activación con las altas e importaciones antes de tomar bloqueos de filas.
+CREATE FUNCTION pacc.ejercicios_institucion(objetivo bigint) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT jsonb_agg(jsonb_build_object('ejercicioId',e.ejercicio_id,'anio',e.anio,'moneda',e.moneda) ORDER BY e.anio DESC)
+    FROM pacc.ejercicio e JOIN pacc.institucion i USING (tenant_id)
+    WHERE e.tenant_id=objetivo AND (current_setting('pacc.tenant_id',true)='0'
+        OR i.activa AND e.tenant_id::text=current_setting('pacc.tenant_id',true))
+$$;
+REVOKE ALL ON FUNCTION pacc.ejercicios_institucion(bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pacc.ejercicios_institucion(bigint) TO pacc_app;
+
 ALTER FUNCTION pacc.gestionar_institucion(text,bigint,text,bigint,jsonb,bytea)
     RENAME TO gestionar_institucion_040;
 REVOKE EXECUTE ON FUNCTION pacc.gestionar_institucion_040(text,bigint,text,bigint,jsonb,bytea) FROM pacc_app;
@@ -10,9 +20,23 @@ CREATE FUNCTION pacc.gestionar_institucion(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     guardada bigint;
+    original text;
 BEGIN
+    IF accion IN ('alta','edicion') AND (datos->>'moneda' NOT IN ('DOP','USD')
+        OR accion='alta' AND datos->>'moneda' IS NULL) THEN
+        RAISE EXCEPTION 'Moneda no admitida' USING ERRCODE='PI006';
+    END IF;
     IF accion = 'edicion' AND objetivo IS NOT NULL THEN
         PERFORM pg_advisory_xact_lock(hashtextextended('catalogo:' || objetivo::text, 0));
+        IF datos->'moneda'='null'::jsonb THEN
+            SELECT e.moneda INTO original FROM pacc.ejercicio e JOIN pacc.institucion i USING (tenant_id)
+            WHERE e.tenant_id=objetivo AND e.anio=(datos->>'anio')::smallint AND i.activa
+              AND current_setting('pacc.tenant_id',true) IN ('0',objetivo::text);
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'El ejercicio nuevo requiere moneda' USING ERRCODE='PI006';
+            END IF;
+            datos := jsonb_set(datos,'{moneda}',to_jsonb(original));
+        END IF;
     END IF;
 
     -- La operación original comprueba el ámbito, la revisión y la moneda de un ejercicio existente.

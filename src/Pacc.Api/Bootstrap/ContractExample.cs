@@ -56,7 +56,10 @@ internal static class ContractExample
                     values.AdditionalProperties = new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null };
                 if (doc.Components.Schemas?.TryGetValue("DatosInstitucion", out var datos) == true &&
                     datos.Properties?["moneda"] is OpenApiSchema moneda)
-                    moneda.Enum = [.. AdministrarInstituciones.Monedas.Select(x => JsonValue.Create(x))];
+                {
+                    moneda.Enum = [.. AdministrarInstituciones.Monedas.Select(x => JsonValue.Create(x)), null!];
+                    moneda.Description = "DOP o USD en el alta. Al editar, null conserva la moneda de un ejercicio existente.";
+                }
                 doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
                 doc.Components.SecuritySchemes[Scheme] = new OpenApiSecurityScheme
                 {

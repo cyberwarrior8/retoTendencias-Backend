@@ -260,6 +260,22 @@ class Instituciones(unittest.TestCase):
         allowed = self.request("plataforma", 200, empty, "PUT",
                                data | {"anio": 2027, "moneda": "USD", "revisionEsperada": 1})
         self.assertEqual((allowed["anio"], allowed["moneda"]), (2027, "USD"))
+        self.assertEqual([(e["anio"], e["moneda"]) for e in allowed["ejercicios"]], [(2027, "USD"), (2026, "DOP")])
+        self.request("plataforma", 422, empty, "PUT", data | {"anio": 2028, "moneda": None, "revisionEsperada": 2})
+        self.request("plataforma", 422, ROUTE, "POST", data | {"moneda": None})
+        # Una institución anterior a la lista de monedas sigue admitiendo correcciones del nombre.
+        db.sql("""SET pacc.tenant_id='0';
+            SET pacc.ip='127.0.0.1';
+            SET pacc.correlacion='ejercicio-anterior';
+            SELECT pacc.gestionar_institucion_040('alta',NULL,'ensayo',NULL,
+                '{"codigo":"LEGADO","nombre":"Legado","dominio":"legado.example.invalid",
+                  "anio":2025,"moneda":"EUR","parametros":{}}',NULL);""")
+        old = next(x for x in self.request("plataforma", 200) if x["codigo"] == "LEGADO")
+        path = ROUTE + "/" + str(old["tenantId"])
+        keep = {key: old[key] for key in data} | {"nombre": "Renombrada", "moneda": None, "revisionEsperada": 1}
+        self.request("plataforma", 422, path, "PUT", keep | {"moneda": "XYZ"})
+        changed = self.request("plataforma", 200, path, "PUT", keep)
+        self.assertEqual((changed["nombre"], changed["moneda"]), ("Renombrada", "EUR"))
         consulta = """SELECT c.tenant_id,c.moneda,i.precio_referencia
                       FROM pacc.contexto c JOIN pacc.insumo i USING (tenant_id)
                       WHERE i.codigo_insumo='INS-0001' ORDER BY c.tenant_id"""

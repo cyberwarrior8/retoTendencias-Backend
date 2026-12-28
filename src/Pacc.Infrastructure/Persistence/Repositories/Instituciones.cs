@@ -38,7 +38,10 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
             foreach (var tenant in await directorio.AdministradoresAsync(ct))
                 estados[tenant] = new("activo", 0);
         }
-        await using var cmd = new NpgsqlCommand("SELECT * FROM pacc.instituciones_visibles($1)", conn, tx);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT i.*,pacc.ejercicios_institucion(i.tenant_id)
+            FROM pacc.instituciones_visibles($1) i ORDER BY i.codigo
+            """, conn, tx);
         cmd.Parameters.AddWithValue(NpgsqlDbType.Bigint, (object?)id ?? DBNull.Value);
         await using var rows = await cmd.ExecuteReaderAsync(ct);
         List<Institucion> result = [];
@@ -47,6 +50,7 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
                 rows.GetBoolean(4), rows.GetInt64(5), rows.GetInt16(6), rows.GetString(7),
                 JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rows.GetString(8))!,
                 rows.IsDBNull(9) ? null : Convert.ToBase64String(rows.GetFieldValue<byte[]>(9)), rows.GetInt64(10),
+                JsonSerializer.Deserialize<EjercicioInstitucional[]>(rows.GetString(11), JsonSerializerOptions.Web)!,
                 plataforma ? estados.GetValueOrDefault(rows.GetInt64(0), new AdministradorInstitucional("sin_administrador", 0)) : null));
         return result.ToArray();
     }
@@ -103,6 +107,7 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
                 "PI004" => new FalloOperacion(409, "EJERCICIO_INCOMPATIBLE", "moneda", "Conserve la moneda del ejercicio."),
                 "PI005" => new FalloOperacion(409, "MONEDA_CATALOGO_INCOMPATIBLE", "moneda",
                     "El catálogo ya contiene precios en otra moneda. Conserve la moneda actual."),
+                "PI006" => new FalloOperacion(422, campo: "moneda", detalle: "Seleccione una moneda para el nuevo ejercicio."),
                 "P0002" => new FalloOperacion(404),
                 _ => error
             };
