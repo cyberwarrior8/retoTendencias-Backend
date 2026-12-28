@@ -15,18 +15,43 @@ from test_envio import CONTEXT
 NOTICES = "/api/v1/avisos"
 
 
-def wait_for(probe, timeout=18):
+def wait_for(probe, timeout=18, *, timeout_error=AssertionError):
     deadline = time.monotonic() + timeout
     while True:
         value = probe()
         if value:
             return value
         if time.monotonic() >= deadline:
-            raise AssertionError("El simulador o la entrega no alcanzaron el estado esperado")
+            raise timeout_error("El simulador o la entrega no alcanzaron el estado esperado")
         time.sleep(0.2)
 
 
+def esperar_rechazo(port, timeout=18):
+    wait_for(lambda: rechazado(port), timeout, timeout_error=PuertoOcupado)
+
+
 class PreparacionSmtp(unittest.TestCase):
+    def test_tras_mailpit_no_se_exige_bind_durante_time_wait(self):
+        with patch("socket.socket", side_effect=AssertionError("bind inesperado")), patch(
+                "socket.create_connection", side_effect=ConnectionRefusedError()) as connection:
+            esperar_rechazo(12345, timeout=0)
+        connection.assert_called_once_with(("127.0.0.1", 12345), timeout=3)
+
+    def test_ocupacion_tras_detener_mailpit(self):
+        for outcomes, expected in (([False, True], 2), ([False] * 3, 3)):
+            case = Mock()
+            case.ejecutar.side_effect = lambda migration, start: start(object())
+            with patch("escenario_smtp.rechazado", return_value=True), patch(
+                    __name__ + ".rechazado", side_effect=outcomes):
+                def run():
+                    ensayar_sin_smtp(case, {}, lambda db: esperar_rechazo(case.port, timeout=0))
+
+                if outcomes[-1]:
+                    run()
+                else:
+                    self.assertRaises(PuertoOcupado, run)
+            self.assertEqual(case.ejecutar.call_count, expected)
+
     def test_solo_acepta_rechazo_explicito(self):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -193,7 +218,7 @@ class Avisos(EscenarioAprobacion):
         # La aprobación permanece confirmada aunque se agoten los reintentos.
         self.stop_mail()
         # Docker puede tardar en retirar la publicación del puerto.
-        wait_for(lambda: rechazado(self.port))
+        esperar_rechazo(self.port)
         approve = operation({"accion": "AprobarArea", "revisionEsperada": 3})
         receipt = self.request(DIRECTOR, 200, route + "/acciones", "POST", approve)
         self.assertEqual(receipt["estado"], "aprobado_area")
