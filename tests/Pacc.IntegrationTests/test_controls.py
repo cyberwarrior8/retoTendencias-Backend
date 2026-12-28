@@ -153,6 +153,8 @@ class Controls(unittest.TestCase):
         passwords = {key: secrets.token_hex(24) for key in ("USER_A", "USER_B", "ADMIN_A")}
         seed = secrets.token_hex(20)
         totp = pyotp.TOTP(base64.b32encode(seed.encode()).decode())
+        alternate = secrets.token_hex(20)
+        second = pyotp.TOTP(base64.b32encode(alternate.encode()).decode())
 
         def configure(realm):
             # Simula una instalación que importó las cuentas antes de activar español.
@@ -166,12 +168,18 @@ class Controls(unittest.TestCase):
                 "secretData": json.dumps({"value": seed}),
                 "credentialData": json.dumps({"subType": "totp", "digits": 6, "period": 30,
                                                "counter": 0, "algorithm": "HmacSHA1"})})
+            multiple = next(u for u in realm["users"] if u["username"] == "planificador-a")
+            for label, value in (("Oficina", secrets.token_hex(20)), ("Móvil", alternate)):
+                multiple["credentials"].append({
+                    "type": "otp", "userLabel": label, "secretData": json.dumps({"value": value}),
+                    "credentialData": account["credentials"][-1]["credentialData"]})
 
         with tempfile.TemporaryDirectory(dir=dev.LOCAL) as tmp:
             folder = Path(tmp)
             with keycloak(folder, passwords, configure) as issuer, database() as db, sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=os.environ.get("PACC_BROWSER") or None)
                 self.comprobar_configuracion(browser, issuer, passwords["USER_B"])
+                sign_in(browser, issuer, "planificador-a", passwords["USER_A"], second.now, device="Móvil")
                 directory = json.loads((ROOT / "tests/Fixtures/membresias.json").read_text(encoding="utf8"))
                 directory["emisor"] = issuer
                 grants = folder / "membresias.json"
