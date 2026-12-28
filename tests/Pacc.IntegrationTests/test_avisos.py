@@ -1,4 +1,5 @@
 """BE-08-01. El SMTP de ensayo se inicia y detiene sin tocar el servicio del operador."""
+import errno
 import json
 import re
 import socket
@@ -31,6 +32,23 @@ def esperar_rechazo(port, timeout=18):
     wait_for(lambda: rechazado(port), timeout, timeout_error=PuertoOcupado)
 
 
+def conflicto_docker(error, port):
+    detail = (error.stderr or "").lower()
+    if error.returncode != 125 or not re.search(rf"127\.0\.0\.1:{port}(?!\d)", detail):
+        return False
+    if any(cause in detail for cause in (
+            "port is already allocated", "address already in use", "only one usage of each socket address")):
+        return True
+    # Docker Desktop puede traducir el error de bind del sistema operativo.
+    if "bind:" in detail:
+        try:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", port))
+        except OSError as exc:
+            return exc.errno in (errno.EADDRINUSE, 10048)
+    return False
+
+
 class PreparacionSmtp(unittest.TestCase):
     def test_solo_repite_el_conflicto_del_puerto_smtp_de_docker(self):
         case = Avisos()
@@ -44,6 +62,15 @@ class PreparacionSmtp(unittest.TestCase):
             error = subprocess.CalledProcessError(125, "docker run", stderr=reason)
             with patch("subprocess.check_output", side_effect=error), self.assertRaises(expected):
                 case.start_mail()
+
+    def test_conflicto_de_docker_con_error_localizado(self):
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            port = held.getsockname()[1]
+            message = f"listen tcp 127.0.0.1:{port}: bind: dirección en uso"
+            error = subprocess.CalledProcessError(125, "docker run", stderr=message)
+            self.assertTrue(conflicto_docker(error, port))
+        self.assertFalse(conflicto_docker(error, port))
 
     def test_tras_mailpit_no_se_exige_bind_durante_time_wait(self):
         with patch("socket.socket", side_effect=AssertionError("bind inesperado")), patch(
@@ -123,12 +150,10 @@ class Avisos(EscenarioAprobacion):
         try:
             self.container = subprocess.check_output(["docker", "run", "--rm", "-d",
                 "-p", address + ":1025", "-p", "127.0.0.1::8025", self.image],
-                stderr=subprocess.PIPE, text=True).strip()
+                stderr=subprocess.PIPE, encoding="utf-8", errors="replace").strip()
         except subprocess.CalledProcessError as error:
             # Entre la prueba y docker run otro proceso puede tomar este puerto concreto.
-            detail = (error.stderr or "").lower()
-            if error.returncode == 125 and re.search(rf"{re.escape(address)}(?!\d)", detail) and any(cause in detail for cause in (
-                    "port is already allocated", "address already in use", "only one usage of each socket address")):
+            if conflicto_docker(error, self.port):
                 raise PuertoOcupado(address) from error
             if hasattr(error, "add_note"):
                 error.add_note(error.stderr or "No se pudo iniciar el simulador de correo")
