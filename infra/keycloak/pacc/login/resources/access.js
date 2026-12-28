@@ -58,7 +58,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (!tab || !location.pathname.includes("/login-actions/")) return null;
     const saved = JSON.parse(sessionStorage.getItem(key) || "null");
-    if (!saved || saved.expires < Date.now() || (saved.tab !== tab && !saved.restart)) return null;
+    if (saved?.restart && saved.expires <= Date.now()) {
+      // Tras una espera larga, conservar solo la marca para esta pestaña del proveedor.
+      sessionStorage.setItem(key, JSON.stringify({ tab, expired: true }));
+      return { expired: true };
+    }
+    if (saved?.tab === tab && saved.expired) return { expired: true };
+    if (!saved || saved.expires <= Date.now() || (saved.tab !== tab && !saved.restart)) return null;
     remember(saved.context);
     return saved.context;
   }
@@ -68,6 +74,11 @@ document.addEventListener("DOMContentLoaded", () => {
     context = portalContext();
   } catch {
     byId("description").textContent = "No se pudo recuperar el acceso. Activa el almacenamiento y vuelve al portal.";
+    form.hidden = true;
+    return;
+  }
+  if (context?.expired) {
+    byId("description").textContent = "El cambio de cuenta venció. Vuelve a entrar desde el portal.";
     form.hidden = true;
     return;
   }
@@ -91,6 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
   }
+  byId("description").textContent = "Ingresa con tu cuenta.";
   form.hidden = false;
   paintTheme(context?.theme);
   if (context?.theme === "system") system.addEventListener("change", () => paintTheme(context.theme));
