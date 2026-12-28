@@ -2,11 +2,13 @@
 from collections import Counter
 import json
 from pathlib import Path
+import socket
 from tempfile import TemporaryDirectory
 import unittest
 from xml.sax.saxutils import quoteattr
 
 from informe import passed, summarize
+from servicios import api_url
 from run import GROUPS as OFFICIAL_GROUPS, ROOT, groups_for, isolate_environment
 
 OK = "Ran 1 test in 0.01s\n\nOK\n"
@@ -20,11 +22,32 @@ class Inventory(unittest.TestCase):
         listed = ["layers"] + [name for group in OFFICIAL_GROUPS.values() for name in group.split()]
         self.assertEqual(Counter(listed), expected)
 
-    def test_versiones_anteriores_a_esquemas(self):
-        with TemporaryDirectory() as directory:
-            historical = groups_for(Path(directory))
-            self.assertNotIn("esquemas", historical["identidad"].split())
-            self.assertIn("esquemas", OFFICIAL_GROUPS["identidad"].split())
+    def test_versiones_anteriores_a_esquemas_y_gap07(self):
+        for schemas in (False, True):
+            for gap in (False, True):
+                with self.subTest(esquemas=schemas, gap07=gap), TemporaryDirectory() as directory:
+                    folder = Path(directory) / "tests/Pacc.IntegrationTests"
+                    folder.mkdir(parents=True)
+                    if schemas:
+                        (folder / "test_esquemas.py").touch()
+                    if gap:
+                        (folder / "test_gap07.py").touch()
+                    historical = groups_for(Path(directory))
+                    self.assertEqual("esquemas" in historical["identidad"].split(), schemas)
+                    self.assertEqual("gap07" in historical["edicion"].split(), gap)
+        self.assertIn("esquemas", OFFICIAL_GROUPS["identidad"].split())
+        self.assertIn("gap07", OFFICIAL_GROUPS["edicion"].split())
+
+    def test_api_local_respeta_otro_puerto_en_uso(self):
+        with socket.socket() as occupied:
+            address, first = api_url().rsplit(":", 1)
+            self.assertEqual(address, "http://127.0.0.1")
+            occupied.bind(("127.0.0.1", int(first)))
+            occupied.listen()
+            address, port = api_url().rsplit(":", 1)
+            self.assertEqual(address, "http://127.0.0.1")
+            self.assertIn(int(port), range(1, 65536))
+            self.assertNotEqual(int(port), occupied.getsockname()[1])
 
 
 class Environment(unittest.TestCase):

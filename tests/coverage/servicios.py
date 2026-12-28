@@ -7,6 +7,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import unittest
 
 # Compose fusiona los montajes por ruta de destino. Se mantienen los scripts
 # de inicialización y el realm de la copia temporal.
@@ -26,14 +27,28 @@ volumes: !reset {}
 """
 
 
+def api_url():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{listener.getsockname()[1]}"
+
+
+def local_tests(log):
+    # La suite comparte el módulo dev de esta copia, incluido el destino de la API.
+    suite = unittest.defaultTestLoader.discover("tests/Pacc.IntegrationTests", pattern="test_local.py")
+    result = unittest.TextTestRunner(stream=log, verbosity=2).run(suite)
+    if not result.testsRun or not result.wasSuccessful():
+        raise RuntimeError("Revisar las pruebas de disponibilidad en local.txt")
+
+
 def run():
     sys.path.insert(0, str(Path.cwd() / "infra"))
     import dev
     import migrate
 
-    # LocalReadiness usa puertos fijos. Si otro entorno está activo, detener este ensayo.
+    # Las dependencias de LocalReadiness usan puertos fijos. Si otro entorno está activo, detener este ensayo.
     with ExitStack() as ports:
-        for number in (15080, 15432, 18080, 19000, 19001, 11025, 18025):
+        for number in (15432, 18080, 19000, 19001, 11025, 18025):
             ports.enter_context(socket.socket()).bind(("127.0.0.1", number))
     values = dev.prepare()
     project = "cov-pacc-" + secrets.token_hex(12)
@@ -54,13 +69,13 @@ def run():
         migrate.prepare_db(compose + ["exec", "-T", "postgres"])
         env = os.environ | {"PaccLocalPassword": values["PG_APP"], "DOTNET_ENVIRONMENT": "Development",
                             "Logging__LogLevel__Default": "Warning"}
+        dev.BASE = api_url()
         with subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
                                "--urls", dev.BASE], env=env) as api:
             try:
                 dev.wait_ready(process=api)
-                with (dev.LOCAL / "local.txt").open("wb") as log:
-                    subprocess.run([sys.executable, "tests/Pacc.IntegrationTests/test_local.py", "-v"],
-                                   stdout=log, stderr=subprocess.STDOUT, check=True)
+                with (dev.LOCAL / "local.txt").open("w", encoding="utf-8") as log:
+                    local_tests(log)
                 for _ in range(5):
                     print(dev.wait_ready(timeout=5))
             finally:

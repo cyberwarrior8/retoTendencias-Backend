@@ -30,10 +30,12 @@ def isolate_environment(env):
 
 
 def groups_for(root):
-    # Los dos informes históricos se generaron antes de DB-01-03.
-    if (root / "tests/Pacc.IntegrationTests/test_esquemas.py").is_file():
-        return GROUPS
-    return GROUPS | {"identidad": GROUPS["identidad"].removesuffix(" esquemas")}
+    # Cada revisión conserva las suites que existían en su árbol.
+    groups = GROUPS.copy()
+    for group, suite in (("identidad", "esquemas"), ("edicion", "gap07")):
+        if not (root / f"tests/Pacc.IntegrationTests/test_{suite}.py").is_file():
+            groups[group] = " ".join(name for name in groups[group].split() if name != suite)
+    return groups
 
 
 def test(name):
