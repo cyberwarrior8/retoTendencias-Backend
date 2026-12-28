@@ -86,7 +86,7 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
                 return previa with { Activa = false, Revision = previa.Revision + 1 };
             var registrada = (await Obtener(conn, tx, saved, actor.EsPlataforma(), token)).Single();
             if (registrada.Activa)
-                await VerificarAccesoAsync(conn, tx, registrada, id is null, token);
+                await VerificarAccesoAsync(conn, tx, registrada, accion is "alta" or "estado", token);
             return registrada;
         }
         catch (PostgresException error)
@@ -110,7 +110,7 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
     // Usar el mismo directorio que el inicio de sesión antes de confirmar la transacción.
     // Si hay ambigüedad se revierten también el esquema, el historial y la configuración.
     private static async Task VerificarAccesoAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
-        Institucion registrada, bool alta, CancellationToken ct)
+        Institucion registrada, bool activaCodigo, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
             SELECT pacc.codigo_acceso($1) IS DISTINCT FROM $1 OR
@@ -123,7 +123,7 @@ public sealed class Instituciones(BaseInstitucional db, MembresiasJson directori
             """, conn, tx);
         cmd.Parameters.AddWithValue(registrada.Codigo);
         cmd.Parameters.AddWithValue(registrada.Nombre);
-        cmd.Parameters.AddWithValue(alta);
+        cmd.Parameters.AddWithValue(activaCodigo);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
         if (reader.GetBoolean(0))
