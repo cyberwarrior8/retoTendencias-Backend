@@ -5,10 +5,11 @@ from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
 from xml.sax.saxutils import quoteattr
 
 from informe import passed, summarize
-from servicios import api_url
+from servicios import api_url, wait_for_api
 from run import GROUPS as OFFICIAL_GROUPS, ROOT, groups_for, isolate_environment
 
 OK = "Ran 1 test in 0.01s\n\nOK\n"
@@ -48,6 +49,21 @@ class Inventory(unittest.TestCase):
             self.assertEqual(address, "http://127.0.0.1")
             self.assertIn(int(port), range(1, 65536))
             self.assertNotEqual(int(port), occupied.getsockname()[1])
+
+    def test_diagnostico_del_proceso_local(self):
+        dev = Mock(BASE="http://127.0.0.1:54321")
+        dev.wait_ready.side_effect = SystemExit("La API terminó. Revise el puerto 15080.")
+        api = Mock()
+        api.poll.return_value = 1
+        with self.assertRaises(SystemExit) as failure:
+            wait_for_api(dev, api)
+        self.assertIn(dev.BASE, str(failure.exception))
+        self.assertIn("código 1", str(failure.exception))
+        self.assertNotIn("15080", str(failure.exception))
+        api.poll.return_value = None
+        dev.wait_ready.side_effect = SystemExit("Fallo de disponibilidad de Mailpit")
+        with self.assertRaisesRegex(SystemExit, "Mailpit"):
+            wait_for_api(dev, api)
 
 
 class Environment(unittest.TestCase):

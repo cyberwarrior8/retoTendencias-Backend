@@ -33,6 +33,18 @@ def api_url():
         return f"http://127.0.0.1:{listener.getsockname()[1]}"
 
 
+def wait_for_api(dev, api):
+    try:
+        return dev.wait_ready(process=api)
+    except SystemExit:
+        # Algunas revisiones medidas incluyen el puerto de desarrollo en el diagnóstico.
+        status = api.poll()
+        if status is None:
+            raise
+        raise SystemExit(f"La API de cobertura en {dev.BASE} terminó con código {status}. "
+                         "Revise los mensajes de arranque.") from None
+
+
 def local_tests(log):
     # La suite comparte el módulo dev de esta copia, incluido el destino de la API.
     suite = unittest.defaultTestLoader.discover("tests/Pacc.IntegrationTests", pattern="test_local.py")
@@ -73,7 +85,7 @@ def run():
         with subprocess.Popen(["dotnet", "src/Pacc.Api/bin/Debug/net10.0/Pacc.Api.dll",
                                "--urls", dev.BASE], env=env) as api:
             try:
-                dev.wait_ready(process=api)
+                wait_for_api(dev, api)
                 with (dev.LOCAL / "local.txt").open("w", encoding="utf-8") as log:
                     local_tests(log)
                 for _ in range(5):
