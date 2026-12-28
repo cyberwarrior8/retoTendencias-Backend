@@ -48,6 +48,8 @@ class TestDatabase:
             series = (*series, "048_calendario")
         if "049_ubicacion" not in series:
             series = (*series, "049_ubicacion")
+        if "051_moneda_catalogo" not in series:
+            series = (*series, "051_moneda_catalogo")
         for name in reversed(series):
             apply(name + ".down")
         for name in series:

@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentValidation;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Pacc.Api.Endpoints;
+using Pacc.Application.Identity.Commands;
 using Pacc.Application.Planning.Queries;
 
 namespace Pacc.Api.Bootstrap;
@@ -52,6 +54,9 @@ internal static class ContractExample
                 if (doc.Components.Schemas?.TryGetValue("Instantanea", out var audit) == true &&
                     audit.Properties?["valores"] is OpenApiSchema values)
                     values.AdditionalProperties = new OpenApiSchema { Type = JsonSchemaType.String | JsonSchemaType.Null };
+                if (doc.Components.Schemas?.TryGetValue("DatosInstitucion", out var datos) == true &&
+                    datos.Properties?["moneda"] is OpenApiSchema moneda)
+                    moneda.Enum = [.. AdministrarInstituciones.Monedas.Select(x => JsonValue.Create(x))];
                 doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
                 doc.Components.SecuritySchemes[Scheme] = new OpenApiSecurityScheme
                 {

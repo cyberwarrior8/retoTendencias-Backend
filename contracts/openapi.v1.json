@@ -16092,6 +16092,10 @@
             "format": "int32"
           },
           "moneda": {
+            "enum": [
+              "DOP",
+              "USD"
+            ],
             "type": "string"
           },
           "parametros": {

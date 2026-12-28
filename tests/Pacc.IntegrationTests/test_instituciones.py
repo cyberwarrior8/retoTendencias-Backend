@@ -60,6 +60,7 @@ class Instituciones(unittest.TestCase):
                     self.check_flow(db)
                     self.primer_administrador(db, browser, issuer)
                     self.acceso_univoco(db)
+                    self.moneda_y_precios(db)
                     browser.close()
 
     def acceso_univoco(self, db):
@@ -173,6 +174,8 @@ class Instituciones(unittest.TestCase):
         self.request(platform, 409, ROUTE + "/101" + admin + "/clave", "POST", proposed)
         payload = {"codigo": "VACIA", "nombre": "Sin departamentos", "dominio": "vac.example.invalid",
                    "anio": 2026, "moneda": "DOP", "parametros": {}, "logoPng": None}
+        arbitrary = self.request(platform, 422, ROUTE, "POST", payload | {"moneda": "XYZ"})
+        self.assertIn("moneda", arbitrary["errors"])
         created = self.request(platform, 201, ROUTE, "POST", payload)
         tenant = created["tenantId"]
         route = f"{ROUTE}/{tenant}"
@@ -248,6 +251,31 @@ class Instituciones(unittest.TestCase):
                               ["alta", "clave_emitida", "restablecimiento_solicitado", "clave_emitida", "activacion"])
         self.assertFalse(any(s in trace for s in (email, temporary, password, proposed["nombre"])))
 
+    def moneda_y_precios(self, db):
+        # Ambas instituciones de ensayo ya tenían precios. Una nueva puede usar USD.
+        data = {"codigo": "SINPRECIOS", "nombre": "Sin precios", "dominio": "sin-precios.example.invalid",
+                "anio": 2026, "moneda": "DOP", "parametros": {}, "logoPng": None}
+        new = self.request("plataforma", 201, ROUTE, "POST", data)
+        empty = ROUTE + "/" + str(new["tenantId"])
+        allowed = self.request("plataforma", 200, empty, "PUT",
+                               data | {"anio": 2027, "moneda": "USD", "revisionEsperada": 1})
+        self.assertEqual((allowed["anio"], allowed["moneda"]), (2027, "USD"))
+        consulta = """SELECT c.tenant_id,c.moneda,i.precio_referencia
+                      FROM pacc.contexto c JOIN pacc.insumo i USING (tenant_id)
+                      WHERE i.codigo_insumo='INS-0001' ORDER BY c.tenant_id"""
+        self.assertEqual(db.sql(consulta), "101|DOP|12.50\n202|DOP|30.00")
+        for tenant, cuenta, otra in [(101, "admin-a", "USD"), (202, "plataforma", "USD")]:
+            path = ROUTE + "/" + str(tenant)
+            original = self.request(cuenta, 200, path)
+            fields = ("codigo", "nombre", "dominio", "parametros", "logoPng")
+            data = {key: original[key] for key in fields} | {"anio": 2033, "moneda": otra,
+                                                          "revisionEsperada": original["revision"]}
+            problem = self.request(cuenta, 409, path, "PUT", data)
+            self.assertEqual(problem["code"], "MONEDA_CATALOGO_INCOMPATIBLE")
+            self.assertEqual(original, self.request(cuenta, 200, path))
+            self.assertEqual(db.sql(f"SELECT count(*) FROM pacc.ejercicio WHERE tenant_id={tenant} AND anio=2033"), "0")
+        self.assertEqual(db.sql(consulta), "101|DOP|12.50\n202|DOP|30.00")
+
     def check_flow(self, db):
         migraciones = ROOT / "src/Pacc.Infrastructure/Persistence/Migrations"
         revertir = (migraciones / "010_auditoria.down.sql").read_text(encoding="utf-8")
@@ -308,7 +336,7 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.logo_institucion WHERE tenant_id=101"), "0")
         # ESC-046. Deben revertirse también el nuevo ejercicio, el logo y el historial.
         db.sql("ALTER TABLE pacc.evento_auditoria ADD CONSTRAINT simular_fallo CHECK(false) NOT VALID")
-        fallo = self.request(admin, 503, own, "PUT", edit | {"anio": 2027, "moneda": "USD"})
+        fallo = self.request(admin, 503, own, "PUT", edit | {"anio": 2027, "moneda": "DOP"})
         self.assertEqual(fallo["code"], "AUDITORIA_NO_DISPONIBLE")
         self.assertNotIn("Norte", json.dumps(fallo))
         db.sql("ALTER TABLE pacc.evento_auditoria DROP CONSTRAINT simular_fallo")
@@ -318,9 +346,9 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.evento_auditoria "
                                 "WHERE tenant_id=101 AND entidad='institucion'"), "0")
         self.assertEqual(db.sql("SELECT count(*) FROM pacc.ejercicio WHERE tenant_id=101 AND anio=2027"), "0")
-        updated = self.request(admin, 200, own, "PUT", edit | {"anio": 2027, "moneda": "USD"})
+        updated = self.request(admin, 200, own, "PUT", edit | {"anio": 2027, "moneda": "DOP"})
         self.assertEqual(updated["revision"], 2)
-        self.assertEqual(updated["moneda"], "USD")
+        self.assertEqual(updated["moneda"], "DOP")
         self.assertEqual(self.request(admin, 200, SESSION)["institucion"], "Nueva A")
         self.assertEqual(self.request(admin, 409, own, "PUT", edit)["code"], "REVISION_OBSOLETA")
         inactive = self.request(admin, 200, own + "/estado", "PUT", {"activa": False, "revisionEsperada": 2})
@@ -352,7 +380,7 @@ class Instituciones(unittest.TestCase):
         self.assertEqual(filas[0]["sujeto"], "00000000-0000-4000-8000-000000000301")
         self.assertEqual(filas[2]["sujeto"], "00000000-0000-4000-8000-000000000401")
         self.assertEqual(filas[0]["anterior"]["dominio"], "a.example.invalid")
-        self.assertEqual(filas[0]["posterior"]["moneda"], "USD")
+        self.assertEqual(filas[0]["posterior"]["moneda"], "DOP")
         for dato in ("parametros", "Norte", "logo_ref", LOGO):
             self.assertNotIn(dato, json.dumps(filas))
         for consulta in ("SELECT * FROM pacc.evento_auditoria", "SELECT * FROM auditoria_202.eventos",
