@@ -32,8 +32,15 @@ paintTheme(initial.theme);
 document.addEventListener("DOMContentLoaded", () => {
   const byId = id => document.getElementById(id);
   const main = document.querySelector("main");
-  const form = byId("kc-form-login");
+  // El proveedor también usa kc-form-login para pasos separados de usuario, clave y passkeys.
+  const form = document.querySelector("form[data-pacc-login]");
   if (!form) {
+    // Keycloak 26.8 reutiliza el mismo atributo «for» para los dos campos de configuración.
+    for (const id of ["totp", "userLabel"]) {
+      const input = document.querySelector("#kc-totp-settings-form #" + id);
+      const label = input?.closest(".pf-v5-c-form__group")?.querySelector("label");
+      if (label) label.htmlFor = id;
+    }
     if (main?.dataset.portal === "pacc") {
       const platform = initial.entry === "plataforma";
       main.dataset.entry = platform ? "platform" : "institution";

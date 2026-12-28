@@ -226,6 +226,8 @@ def sign_in(browser, issuer, username, password, second_factor=None, new_passwor
                 raise AssertionError("Segundo factor fuera del tema de PACC")
             code = second_factor()
             if code is None:
+                page.locator("#kc-login").click()
+                page.get_by_text("El código de verificación no es válido.", exact=True).wait_for(timeout=5000)
                 if page.url.startswith(callback):
                     raise RuntimeError("Se concedió acceso antes del segundo factor")
                 return None
