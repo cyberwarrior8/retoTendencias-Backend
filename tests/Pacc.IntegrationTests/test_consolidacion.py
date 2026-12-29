@@ -8,7 +8,7 @@ from escenario_aprobacion import A, ADMIN, B, DIRECTOR, OTRO, PRESUPUESTO
 from escenario_consolidacion import EscenarioConsolidacion
 from test_cabeceras import OPTIONS, ROUTE, operation
 from test_envio import CONTEXT, balances
-from test_lineas import PAPER
+from test_lineas import ITEM, ITEMS, PAPER
 
 
 class Consolidacion(EscenarioConsolidacion):
@@ -78,13 +78,21 @@ class Consolidacion(EscenarioConsolidacion):
         self.assertEqual((plan["criterios"], plan["moneda"], plan["total"]), ("DEC-09/v1", "DOP", "50.06"))
         self.assertEqual({(e["requerimiento"], e["estado"], e["revision"], e["lineas"])
                           for e in plan["exclusiones"]}, {(late, "aprobado_area", 4, 1), (draft, "borrador", 1, 0)})
+        for excluded in plan["exclusiones"]:
+            self.assertEqual((excluded["departamentoId"], excluded["departamento"]), (11, names[11]))
+            self.assertNotIn("montoAnual", excluded)
         [duplicate] = plan["duplicados"]
         self.assertEqual((duplicate["requerimientoId"], duplicate["revision"], duplicate["trimestre"],
                           duplicate["repeticiones"]), (first, 5, 2, 1))
         self.conciliar(plan, {first, second}, 8)
         for group in plan["grupos"]:
             self.assertEqual(group["departamento"], names[group["departamentoId"]])
+            self.assertEqual(group["nombreUnspsc"], "Papel")
+            self.assertEqual(group["nombreUnidad"], {"RES": "Resma", "UND": "Unidad"}[group["codigoUnidad"]])
+            self.assertEqual(group["nombreAuxiliar"], {"211101": "Útiles", "211102": "Otros"}[group["codigoAuxiliar"]])
             for source in group["origenes"]:
+                items = {"PAPEL": ITEM["nombre"], "OTRO-UND": "Papel por unidad", "OTRO-AUX": "Papel auxiliar"}
+                self.assertEqual(source["nombreInsumo"], items[source["codigoInsumo"]])
                 for key in ("fuente", "proyecto"):
                     self.assertEqual(source[key] is not None, source[key + "Id"] is not None)
                     if source[key]:
@@ -102,6 +110,10 @@ class Consolidacion(EscenarioConsolidacion):
         self.assertEqual(self.consolidar(data | {"revisionEsperada": 2}, 409)["code"], "CONFLICTO_IDEMPOTENCIA")
         self.assertEqual(self.consolidar(data | {"motivo": "Otro"}, 409)["code"], "CONFLICTO_IDEMPOTENCIA")
         url = self.versions + "/" + str(plan["versionId"])
+        # La fecha y la última revisión del artículo no sustituyen el nombre de la revisión de origen.
+        self.request(ADMIN, 200, ITEMS + "/PAPEL", "PUT",
+                     operation(ITEM, revisionEsperada=1, nombre="Otra resma", vigenteDesde="2099-01-01"))
+        self.assertEqual(self.request(ADMIN, 200, url), plan)
         self.request(ADMIN, 404, foreign + "/versiones/" + str(plan["versionId"]))
         self.request(ADMIN, 404, foreign + "/consolidaciones/" + data["referenciaOperacion"])
         self.request(B, 403, url)

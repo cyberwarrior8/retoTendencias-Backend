@@ -84,6 +84,8 @@ class Lineas(EscenarioBorrador):
         self.assertEqual([one[k] for k in keys], ["5.01", "15.02", "0.00", "0.00", "20.03"])
         self.assertEqual([two[k] for k in keys], ["25.00", "0.00", "37.50", "12.50", "75.00"])
         self.assertEqual({k: one[k] for k in DERIVED}, DERIVED)
+        self.assertEqual((one["nombreUnspsc"], one["nombreAuxiliar"], one["nombreUnidad"]),
+                         ("Papel", "Útiles", "Resma"))
         self.assertEqual((one["nombreInsumo"], one["cantidadT1"], one["precioUnitario"]),
                          (ITEM["nombre"], "0.5000", "10.01"))
         self.assertEqual(db.sql(f"""SELECT importe_t1,importe_t2,importe_t3,importe_t4,importe_anual

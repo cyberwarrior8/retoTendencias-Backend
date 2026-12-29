@@ -139,8 +139,14 @@ class Versiones(EscenarioPublicacion):
                                   "D-Composicion": ("cambio", "4.00", "4.00"), "E-Monto": ("cambio", "2.00", "3.00")})
         self.assertTrue(all(d["cambioProcedencia"] for d in result["grupos"]))
         for difference in result["grupos"]:
+            self.assertEqual((difference["nombreUnspsc"], difference["nombreUnidad"], difference["nombreAuxiliar"]),
+                             ("Papel", "Resma", "Útiles"))
             unit = difference["clave"]["departamentoId"]
             self.assertEqual(difference["departamento"], {11: "D1 - Departamento A1", 12: "D2 - Departamento A2"}[unit])
+        for change in result["origenes"]:
+            for source in (change["antes"], change["despues"]):
+                if source:
+                    self.assertEqual(source["nombreInsumo"], "Resma blanca")
         changes = {int((x["antes"] or x["despues"])["lineaId"][-1]): x for x in result["origenes"]}
         self.assertEqual({k: v["tipo"] for k, v in changes.items()},
                          {1: "cambio", 2: "cambio", 3: "baja", 4: "alta", 5: "cambio"})

@@ -17,7 +17,7 @@ internal static class CompararVersiones
 
     // Una etiqueta actual del directorio no es parte del contenido congelado del plan.
     private static OrigenPlan? Contenido(OrigenPlan? linea) => linea is null ? null :
-        linea with { Proyecto = null, Fuente = null };
+        linea with { Proyecto = null, Fuente = null, NombreInsumo = null };
 
     private static string Tipo(object? antes, object? despues) =>
         antes is null ? "alta" : despues is null ? "baja" : "cambio";
@@ -37,7 +37,12 @@ internal static class CompararVersiones
             if (composicion || previo?.Importe != nuevo?.Importe)
                 grupos.Add(new(Tipo(previo, nuevo), clave, previo?.GrupoId, nuevo?.GrupoId,
                     previo?.Importe, nuevo?.Importe, composicion)
-                { Departamento = nuevo?.Departamento ?? previo?.Departamento });
+                {
+                    Departamento = nuevo?.Departamento ?? previo?.Departamento,
+                    NombreUnspsc = nuevo?.NombreUnspsc ?? previo?.NombreUnspsc,
+                    NombreAuxiliar = nuevo?.NombreAuxiliar ?? previo?.NombreAuxiliar,
+                    NombreUnidad = nuevo?.NombreUnidad ?? previo?.NombreUnidad
+                });
         }
 
         // El ordinal del grupo puede cambiar al insertar otra clave. La identidad de la línea

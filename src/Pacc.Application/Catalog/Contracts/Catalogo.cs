@@ -7,7 +7,12 @@ public sealed record ConsultaCatalogo(string? Texto, string? Codigo, DateOnly? F
 
 public sealed record InsumoCatalogo(string Codigo, string Nombre, string? DescripcionTecnica,
     string CodigoUnspsc, string CodigoAuxiliar, string CodigoUnidad, string PrecioReferencia,
-    string Estado, DateOnly VigenteDesde, long Revision, long RevisionActual, bool Vigente);
+    string Estado, DateOnly VigenteDesde, long Revision, long RevisionActual, bool Vigente)
+{
+    public string? NombreUnspsc { get; init; }
+    public string? NombreAuxiliar { get; init; }
+    public string? NombreUnidad { get; init; }
+}
 
 public sealed record PaginaCatalogo(DateOnly Fecha, string Vista, int Pagina, int Tamano,
     string? Moneda, long Total, InsumoCatalogo[] Items);

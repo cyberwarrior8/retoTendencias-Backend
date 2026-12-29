@@ -6757,7 +6757,10 @@
                       "importeT2": "15.02",
                       "importeT3": "0.00",
                       "importeT4": "0.00",
-                      "importeAnual": "20.03"
+                      "importeAnual": "20.03",
+                      "nombreUnspsc": null,
+                      "nombreAuxiliar": null,
+                      "nombreUnidad": null
                     }
                   ]
                 }
@@ -6934,7 +6937,10 @@
                       "importeT2": "15.02",
                       "importeT3": "0.00",
                       "importeT4": "0.00",
-                      "importeAnual": "20.03"
+                      "importeAnual": "20.03",
+                      "nombreUnspsc": null,
+                      "nombreAuxiliar": null,
+                      "nombreUnidad": null
                     }
                   ]
                 }
@@ -9431,7 +9437,10 @@
                       "vigenteDesde": "2027-01-01",
                       "revision": 1,
                       "revisionActual": 1,
-                      "vigente": true
+                      "vigente": true,
+                      "nombreUnspsc": null,
+                      "nombreAuxiliar": null,
+                      "nombreUnidad": null
                     }
                   ]
                 }
@@ -16959,6 +16968,24 @@
           "cambioProcedencia": {
             "type": "boolean"
           },
+          "nombreUnspsc": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreAuxiliar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreUnidad": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "departamento": {
             "type": [
               "null",
@@ -17805,6 +17832,21 @@
               "string"
             ],
             "format": "int32"
+          },
+          "departamentoId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "departamento": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18219,6 +18261,24 @@
             "items": {
               "$ref": "#/components/schemas/OrigenPlan"
             }
+          },
+          "nombreUnspsc": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreAuxiliar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreUnidad": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "departamento": {
             "type": [
@@ -18691,6 +18751,24 @@
           },
           "vigente": {
             "type": "boolean"
+          },
+          "nombreUnspsc": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreAuxiliar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreUnidad": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -18787,6 +18865,24 @@
           },
           "importeAnual": {
             "type": "string"
+          },
+          "nombreUnspsc": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreAuxiliar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nombreUnidad": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -19256,6 +19352,12 @@
           },
           "importe": {
             "type": "string"
+          },
+          "nombreInsumo": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "proyecto": {
             "type": [

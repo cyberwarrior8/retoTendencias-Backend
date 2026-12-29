@@ -43,9 +43,12 @@ public sealed class Lineas(BaseInstitucional db) : ILineas
             SELECT v.revision,v.estado,v.moneda,d.linea_id,d.rubro,d.codigo_insumo,d.revision_insumo,d.nombre_insumo,
                 d.descripcion_tecnica,d.codigo_unspsc,d.codigo_auxiliar,d.codigo_unidad,d.precio_unitario,
                 d.cantidad_t1,d.cantidad_t2,d.cantidad_t3,d.cantidad_t4,d.importe_t1,d.importe_t2,d.importe_t3,
-                d.importe_t4,d.importe_anual
+                d.importe_t4,d.importe_anual,u.nombre,a.nombre,m.nombre
             FROM elegida v LEFT JOIN pacc.detalle_requerimiento d USING (tenant_id,ejercicio_id,requerimiento_id,revision)
             LEFT JOIN orden USING (linea_id)
+            LEFT JOIN pacc.unspsc u ON (u.tenant_id,u.codigo_unspsc)=(d.tenant_id,d.codigo_unspsc)
+            LEFT JOIN pacc.auxiliares_presupuestarios a ON (a.tenant_id,a.codigo_auxiliar)=(d.tenant_id,d.codigo_auxiliar)
+            LEFT JOIN pacc.unidades_medida m ON (m.tenant_id,m.codigo_unidad)=(d.tenant_id,d.codigo_unidad)
             WHERE CASE WHEN $6 THEN v.estado<>'borrador' AND pacc.puede_consultar_revision(
                     v.tenant_id,v.departamento_id,v.area_id,v.requerimiento_id,$7,$5)
                 ELSE v.estado='borrador' OR ($7='planificador' AND $3 IS NOT NULL
@@ -77,7 +80,12 @@ public sealed class Lineas(BaseInstitucional db) : ILineas
             lineas.Add(new(rows.GetGuid(3), Texto(4), rows.GetString(5), rows.GetInt64(6), rows.GetString(7),
                 Texto(8), rows.GetString(9), rows.GetString(10), rows.GetString(11), Numero(12),
                 Numero(13, "F4"), Numero(14, "F4"), Numero(15, "F4"), Numero(16, "F4"),
-                Numero(17), Numero(18), Numero(19), Numero(20), Numero(21)));
+                Numero(17), Numero(18), Numero(19), Numero(20), Numero(21))
+            {
+                NombreUnspsc = Texto(22),
+                NombreAuxiliar = Texto(23),
+                NombreUnidad = Texto(24)
+            });
             total += rows.GetDecimal(21);
         } while (await rows.ReadAsync(ct));
         return new(id, revision, estado, moneda, total.ToString("F2", CultureInfo.InvariantCulture), lineas.ToArray());

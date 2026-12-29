@@ -24,6 +24,9 @@ public sealed record VersionPlan(long VersionId, long TenantId, long EjercicioId
 public sealed record GrupoPlan(long GrupoId, long DepartamentoId, string CodigoUnspsc, string Rubro, int Trimestre,
     string CodigoUnidad, string CodigoAuxiliar, string Moneda, string Importe, OrigenPlan[] Origenes)
 {
+    public string? NombreUnspsc { get; init; }
+    public string? NombreAuxiliar { get; init; }
+    public string? NombreUnidad { get; init; }
     public string? Departamento { get; init; }
 }
 
@@ -31,10 +34,15 @@ public sealed record OrigenPlan(string RequerimientoId, Guid LineaId, long Revis
     string CodigoInsumo, long RevisionInsumo, long? ProyectoId, long? FuenteId, string Cantidad,
     string PrecioUnitario, string Importe)
 {
+    public string? NombreInsumo { get; init; }
     public string? Proyecto { get; init; }
     public string? Fuente { get; init; }
 }
 
-public sealed record ExclusionPlan(string Requerimiento, long Revision, string Estado, int Lineas);
+public sealed record ExclusionPlan(string Requerimiento, long Revision, string Estado, int Lineas)
+{
+    public long? DepartamentoId { get; init; }
+    public string? Departamento { get; init; }
+}
 
 public sealed record DuplicadoPlan(string RequerimientoId, Guid LineaId, long Revision, int Trimestre, long Repeticiones);
