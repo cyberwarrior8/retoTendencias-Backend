@@ -29,9 +29,12 @@ public sealed class Catalogo(BaseInstitucional db) : ICatalogo
                        i.estado,i.vigente_desde,i.revision,i.vigente,
                        (SELECT max(m.revision) FROM pacc.insumo m
                         WHERE m.tenant_id=i.tenant_id AND m.codigo_insumo=i.codigo_insumo),
-                       (SELECT moneda FROM pacc.contexto WHERE tenant_id=$2)
+                       (SELECT moneda FROM pacc.contexto WHERE tenant_id=$2),u.nombre,a.nombre,m.nombre
                 FROM (SELECT count(*) AS total FROM filtrado) c
                 LEFT JOIN (SELECT * FROM filtrado ORDER BY codigo_insumo,revision DESC LIMIT $7 OFFSET $8) i ON true
+                LEFT JOIN pacc.unspsc u ON (u.tenant_id,u.codigo_unspsc)=(i.tenant_id,i.codigo_unspsc)
+                LEFT JOIN pacc.auxiliares_presupuestarios a ON (a.tenant_id,a.codigo_auxiliar)=(i.tenant_id,i.codigo_auxiliar)
+                LEFT JOIN pacc.unidades_medida m ON (m.tenant_id,m.codigo_unidad)=(i.tenant_id,i.codigo_unidad)
                 ORDER BY i.codigo_insumo,i.revision DESC
                 """, cn, tx);
             cmd.Parameters.AddWithValue(fecha.ToString("O", CultureInfo.InvariantCulture));
@@ -55,7 +58,12 @@ public sealed class Catalogo(BaseInstitucional db) : ICatalogo
                         rows.GetString(4), rows.GetString(5), rows.GetString(6),
                         rows.GetDecimal(7).ToString("0.00", CultureInfo.InvariantCulture),
                         rows.GetString(8), rows.GetFieldValue<DateOnly>(9), rows.GetInt64(10),
-                        rows.GetInt64(12), rows.GetBoolean(11)));
+                        rows.GetInt64(12), rows.GetBoolean(11))
+                    {
+                        NombreUnspsc = rows.IsDBNull(14) ? null : rows.GetString(14),
+                        NombreAuxiliar = rows.IsDBNull(15) ? null : rows.GetString(15),
+                        NombreUnidad = rows.IsDBNull(16) ? null : rows.GetString(16)
+                    });
             }
             return new PaginaCatalogo(fecha, vista, pagina, tamano, moneda, total, items.ToArray());
         }, ct);

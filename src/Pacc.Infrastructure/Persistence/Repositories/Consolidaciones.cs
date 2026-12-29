@@ -137,7 +137,14 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
                 FROM cadena c JOIN pacc.version_plan v ON v.tenant_id=c.tenant_id AND v.version_id=c.recuperada_de
             )
             SELECT v.tenant_id,v.ejercicio_id,v.operacion,v.corte,v.creada,v.criterios,v.recuperada_de,
-                e.moneda,v.total::text,v.exclusiones,coalesce((
+                e.moneda,v.total::text,coalesce((
+                    SELECT jsonb_agg(x.dato || jsonb_build_object('departamentoId',r.departamento_id,
+                        'departamento',d.codigo || ' - ' || d.nombre) ORDER BY x.posicion)
+                    FROM jsonb_array_elements(v.exclusiones) WITH ORDINALITY AS x(dato,posicion)
+                    LEFT JOIN pacc.requerimiento r ON (r.tenant_id,r.ejercicio_id,r.periodo_id,r.requerimiento_id)
+                        =(v.tenant_id,v.ejercicio_id,v.periodo_id,x.dato->>'requerimiento')
+                    LEFT JOIN pacc.organizacion d ON d.tenant_id=r.tenant_id AND d.nodo_id=r.departamento_id AND d.tipo='departamento'
+                ),'[]'::jsonb),coalesce((
                     SELECT i.duplicados FROM cadena c JOIN pacc.consolidacion i USING (tenant_id,version_id)
                     WHERE c.recuperada_de IS NULL
                 ),'[]'::jsonb)
@@ -161,11 +168,16 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
                 g.codigo_unidad,g.codigo_auxiliar,g.moneda,g.importe::text,
                 o.requerimiento_id,o.linea_id,o.revision,o.codigo_insumo,o.revision_insumo,
                 o.proyecto_id,o.fuente_id,o.cantidad::text,o.precio_unitario::text,o.importe::text,
-                d.codigo || ' - ' || d.nombre,pr.codigo || ' - ' || pr.nombre,f.codigo || ' - ' || f.nombre
+                d.codigo || ' - ' || d.nombre,pr.codigo || ' - ' || pr.nombre,f.codigo || ' - ' || f.nombre,
+                i.nombre_insumo,u.nombre,a.nombre,m.nombre
             FROM pacc.grupo_plan g JOIN pacc.procedencia_plan o USING (tenant_id,version_id,grupo_id)
             LEFT JOIN pacc.organizacion d ON d.tenant_id=g.tenant_id AND d.nodo_id=g.departamento_id AND d.tipo='departamento'
             LEFT JOIN pacc.proyecto pr ON (pr.tenant_id,pr.ejercicio_id,pr.proyecto_id)=(o.tenant_id,o.ejercicio_id,o.proyecto_id)
             LEFT JOIN pacc.fuente f ON (f.tenant_id,f.ejercicio_id,f.fuente_id)=(o.tenant_id,o.ejercicio_id,o.fuente_id)
+            LEFT JOIN pacc.insumo i ON (i.tenant_id,i.codigo_insumo,i.revision)=(o.tenant_id,o.codigo_insumo,o.revision_insumo)
+            LEFT JOIN pacc.unspsc u ON (u.tenant_id,u.codigo_unspsc)=(g.tenant_id,g.codigo_unspsc)
+            LEFT JOIN pacc.auxiliares_presupuestarios a ON (a.tenant_id,a.codigo_auxiliar)=(g.tenant_id,g.codigo_auxiliar)
+            LEFT JOIN pacc.unidades_medida m ON (m.tenant_id,m.codigo_unidad)=(g.tenant_id,g.codigo_unidad)
             WHERE g.periodo_id=$1 AND g.version_id=$2
             ORDER BY g.grupo_id,o.requerimiento_id,o.linea_id
             """, c, tx);
@@ -185,14 +197,20 @@ public sealed class Consolidaciones(BaseInstitucional db) : IConsolidaciones
                 grupo = new GrupoPlan(filas.GetInt64(0), filas.GetInt64(1), filas.GetString(2),
                     filas.GetString(3), filas.GetInt16(4), filas.GetString(5), filas.GetString(6),
                     filas.GetString(7), filas.GetString(8), [])
-                { Departamento = filas.IsDBNull(19) ? null : filas.GetString(19) };
+                {
+                    Departamento = filas.IsDBNull(19) ? null : filas.GetString(19),
+                    NombreUnspsc = filas.IsDBNull(23) ? null : filas.GetString(23),
+                    NombreAuxiliar = filas.IsDBNull(24) ? null : filas.GetString(24),
+                    NombreUnidad = filas.IsDBNull(25) ? null : filas.GetString(25)
+                };
             }
             origenes.Add(new OrigenPlan(filas.GetString(9), filas.GetGuid(10), filas.GetInt64(11), grupo.Trimestre,
                 filas.GetString(12), filas.GetInt64(13), filas.IsDBNull(14) ? null : filas.GetInt64(14),
                 filas.IsDBNull(15) ? null : filas.GetInt64(15), filas.GetString(16), filas.GetString(17), filas.GetString(18))
             {
                 Proyecto = filas.IsDBNull(20) ? null : filas.GetString(20),
-                Fuente = filas.IsDBNull(21) ? null : filas.GetString(21)
+                Fuente = filas.IsDBNull(21) ? null : filas.GetString(21),
+                NombreInsumo = filas.IsDBNull(22) ? null : filas.GetString(22)
             });
         }
         if (grupo is not null)

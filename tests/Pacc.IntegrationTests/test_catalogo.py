@@ -112,6 +112,9 @@ class Catalogo(unittest.TestCase):
         for user, price in [("a", "12.50"), ("b", "30.00")]:
             [paper] = self.request(ITEMS + "?fecha=2027-01-01&texto=PApel", user=user)["items"]
             self.assertEqual((paper["codigo"], paper["precioReferencia"], paper["vigente"]), ("INS-0001", price, True))
+            suffix = " B" if user == "b" else ""
+            self.assertEqual((paper["nombreUnspsc"], paper["nombreAuxiliar"], paper["nombreUnidad"]),
+                             ("Papel" + suffix, "Útiles" + suffix, "Resma" + suffix))
         item = {"codigo": "INS-0002", "nombre": "Resma reciclada", "descripcionTecnica": None,
                 "codigoUnspsc": "14111507", "codigoAuxiliar": "211101", "codigoUnidad": "RES",
                 "precioReferencia": "9999999999999999.99", "estado": "ACTIVO", "vigenteDesde": "2027-01-02",

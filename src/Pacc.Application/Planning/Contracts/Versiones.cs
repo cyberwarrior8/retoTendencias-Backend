@@ -26,6 +26,9 @@ public sealed record ClaveGrupoPlan(long DepartamentoId, string CodigoUnspsc, st
 public sealed record DiferenciaGrupo(string Tipo, ClaveGrupoPlan Clave, long? GrupoAnteriorId, long? GrupoPosteriorId,
     string? ImporteAnterior, string? ImportePosterior, bool CambioProcedencia)
 {
+    public string? NombreUnspsc { get; init; }
+    public string? NombreAuxiliar { get; init; }
+    public string? NombreUnidad { get; init; }
     public string? Departamento { get; init; }
 }
 
